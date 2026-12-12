@@ -1,11 +1,27 @@
 # Dependencies
 node_modules/
 **/node_modules/
+/vendor
 
 # Environment variables
 .env
 .env.*
 !.env.example
+.env.backup
+.env.production
+
+# Laravel
+/.phpunit.cache
+/public/build
+/public/hot
+/public/storage
+/storage/*.key
+/storage/pail
+.phpactor.json
+.phpunit.result.cache
+Homestead.json
+Homestead.yaml
+/auth.json
 
 # Build files
 dist/
@@ -15,6 +31,8 @@ build/
 
 # Logs
 *.log
+npm-debug.log
+yarn-error.log
 
 # macOS
 .DS_Store
@@ -23,3 +41,8 @@ build/
 # IDE
 .idea/
 .vscode/
+/.fleet
+/.idea
+/.nova
+/.vscode
+/.zed
