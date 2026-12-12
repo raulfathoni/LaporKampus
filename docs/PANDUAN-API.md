@@ -94,3 +94,70 @@ Respons sukses berupa objek atau array langsung sesuai tabel endpoint. Paginasi 
 
 Impor `LaporKampus.postman_collection.json`. Isi akun dan ID data uji pada variabel koleksi. Siapkan pengguna dengan hash kata sandi valid terlebih dahulu. Jalankan **Ambil CSRF** dan **Login** setiap ganti akun. Contoh alur normal menggunakan tiket baru dan stok yang cukup. Respons sukses dan penolakan dapat diperiksa pada nama request Postman. Gunakan database uji karena beberapa request membuat tiket atau mengurangi stok.
 
+
+## Kontrak integrasi frontend
+
+Pertahankan cookie sesi, header Accept: application/json, dan token CSRF untuk
+aksi POST/PATCH. Pakai respons GET /api/auth/me untuk memilih halaman peran:
+mahasiswa/dosen adalah pelapor, admin_sarpras adalah Admin, dan
+kepala_bagian_umum adalah Kabag. Data akun dan tiket berasal dari API.
+
+### Laporan dan foto
+
+POST /api/tiket tetap menerima JSON dengan id_fasilitas dan deskripsi.
+Alternatifnya, kirim nama_fasilitas, gedung, dan ruangan (kode ruang) untuk
+mencocokkan fasilitas yang sudah terdaftar. Lokasi yang belum terdaftar atau
+cocok dengan lebih dari satu fasilitas mendapat 422. Gunakan pilihan master
+ruangan/fasilitas agar input pasti cocok.
+
+Kategori opsional menerima Elektrikal, Bangunan, Furniture, Internet, atau
+Kebersihan. Laporan lama dapat memiliki kategori null.
+
+Untuk mengunggah foto, pakai FormData dan isikan foto[] untuk tiap file.
+Browser perlu menetapkan boundary Content-Type secara otomatis. Maksimal
+5 gambar JPEG, PNG, atau WebP dan 4 MB per file. Server juga perlu menerima
+ukuran request gabungan tersebut. File disimpan pada disk privat local.
+Saat deploy, arahkan disk tersebut ke volume persisten.
+
+Daftar dan detail tiket memuat nama_fasilitas, id_ruangan, gedung,
+kode_ruangan, nama_ruangan, nama_pelapor, surel_pelapor, peran_pelapor,
+dan menunggu_kelengkapan (0/1). Detail memuat array foto dengan id, nama,
+mime, ukuran, url serta nama dan satuan suku cadang pada pemakaian.
+Akses foto melalui URL dari respons dengan cookie sesi. Foto hanya tersedia
+untuk pemilik tiket dan Admin Sarpras.
+
+### Aksi Admin Sarpras
+
+| Endpoint | Body JSON |
+|---|---|
+| PATCH /api/tiket/{id}/progres | {"progres":60}, bilangan bulat 0–99 saat tiket dikerjakan |
+| POST /api/tiket/{id}/tolak | {"alasan_penolakan":"Laporan duplikat"}, sebelum verifikasi |
+| POST /api/tiket/{id}/pemakaian | {"items":[{"id_suku_cadang":1,"jumlah":2,"keterangan":"Ganti lampu"}]} |
+| POST /api/tiket/{id}/selesai | {"catatan_penyelesaian":"Lampu sudah diganti","items":[{"id_suku_cadang":1,"jumlah":2}]} |
+
+Jika frontend menyimpan pemakaian sekaligus menyelesaikan, kirim item yang
+baru dipakai hanya pada /selesai. Jika sudah tersimpan lewat /pemakaian,
+hilangkan items dari /selesai. Persediaan, pemakaian, dan penyelesaian dalam
+satu request /selesai diproses dalam satu transaksi. Body kosong pada /selesai
+tetap didukung. Progres menjadi 100 setelah tiket selesai.
+
+Gunakan waktu_penolakan untuk label Ditolak dan alasan_penolakan untuk
+keterangannya. Nilai status dasar tetap dilaporkan, dikerjakan, atau selesai.
+Jika tidak ditolak, periksa menunggu_kelengkapan untuk label Menunggu Kelengkapan,
+lalu kondisi_suku_cadang untuk label Menunggu Suku Cadang. Verifikasi dan kondisi
+siap pakai tetap diperlukan sebelum memulai pekerjaan.
+
+### Profil dan rekap
+
+PATCH /api/auth/profil menerima {"nama":"Nama Baru"}. PATCH /api/auth/password
+menerima password_lama dan password_baru. Respons mengembalikan profil serta
+csrf_token terbaru. Password baru minimal 8 karakter dengan huruf besar,
+huruf kecil, angka, dan simbol.
+
+GET /api/rekap?bulan=YYYY-MM juga mengembalikan kategori (array kategori dan
+jumlah) serta laporan_ditolak. Kategori null bisa ditampilkan sebagai
+Tanpa kategori. status_laporan_masuk tetap memakai status dasar untuk
+kompatibilitas dengan pengguna kontrak lama.
+
+Jalankan migration 2026_12_12_000001_sesuaikan_data_tiket_dengan_frontend
+setelah skema dasar tiket tersedia. File .env dan data produksi tetap lokal.

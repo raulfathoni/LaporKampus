@@ -28,12 +28,17 @@ class RekapController extends Controller
             ->selectRaw('SUM(p.jumlah) AS jumlah')
             ->groupBy('s.id', 's.kode', 's.nama', 's.satuan')->orderBy('s.id')->get();
 
+        $kategori = (clone $tiket)->select('kategori')->selectRaw('COUNT(*) AS jumlah')
+            ->groupBy('kategori')->orderBy('kategori')->get();
+
         return response()->json([
             'bulan' => $data['bulan'],
             'laporan_masuk' => $tiket->count(),
-            'status_laporan_masuk' => $tiket->select('status')->selectRaw('COUNT(*) AS jumlah')->groupBy('status')->pluck('jumlah', 'status'),
+            'status_laporan_masuk' => (clone $tiket)->select('status')->selectRaw('COUNT(*) AS jumlah')->groupBy('status')->pluck('jumlah', 'status'),
             'perbaikan_selesai' => DB::table('tiket')->where('waktu_selesai', '>=', $awal)->where('waktu_selesai', '<', $akhir)->count(),
             'fasilitas' => $fasilitas,
+            'kategori' => $kategori,
+            'laporan_ditolak' => (clone $tiket)->whereNotNull('waktu_penolakan')->count(),
             'pemakaian_suku_cadang' => $pemakaian,
         ]);
     }

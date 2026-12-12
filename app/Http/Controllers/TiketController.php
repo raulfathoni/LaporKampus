@@ -2,9 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 use Illuminate\Support\Str;
 
 class TiketController extends Controller
@@ -12,10 +18,10 @@ class TiketController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $query = DB::table('tiket')->orderByDesc('id');
+        $query = $this->tampilanTiket()->orderByDesc('tiket.id');
         if ($user->peran !== 'admin_sarpras') {
             $this->pelapor($request);
-            $query->where('id_pelapor', $user->id);
+            $query->where('tiket.id_pelapor', $user->id);
         }
         return response()->json($query->paginate(20));
     }
@@ -24,38 +30,120 @@ class TiketController extends Controller
     {
         $this->pelapor($request);
         $data = $request->validate([
-            'id_fasilitas' => 'required|integer|exists:fasilitas,id',
+            'id_fasilitas' => 'nullable|integer|exists:fasilitas,id',
+            'nama_fasilitas' => 'required_without:id_fasilitas|nullable|string|max:120',
+            'gedung' => 'required_without:id_fasilitas|nullable|string|max:100',
+            'ruangan' => 'required_without:id_fasilitas|nullable|string|max:30',
+            'kategori' => ['nullable', Rule::in(['Elektrikal', 'Bangunan', 'Furniture', 'Internet', 'Kebersihan'])],
             'deskripsi' => 'required|string|max:5000',
+            'foto' => 'sometimes|array|max:5',
+            'foto.*' => 'required|image|mimes:jpeg,png,webp|max:4096',
         ]);
 
-        $id = DB::transaction(function () use ($data, $request) {
-            $userId = $request->user()->id;
-            $id = DB::table('tiket')->insertGetId($data + [
-                'id_pelapor' => $userId,
-                'nomor_tiket' => 'LK-'.Str::ulid(),
-            ]);
-            $this->riwayat($id, $userId, null, 'dilaporkan');
+        $idFasilitas = $data['id_fasilitas'] ?? $this->cariFasilitas($data);
+        $foto = [];
+        try {
+            foreach ($request->file('foto', []) as $file) {
+                $nama = mb_substr(basename(str_replace(chr(92), '/', $file->getClientOriginalName())), 0, 255);
+                $mime = $file->getMimeType();
+                $ukuran = $file->getSize();
+                $path = $file->store('foto-tiket', 'local');
+                abort_unless($path, 500, 'Foto gagal disimpan.');
+                $foto[] = compact('path', 'nama', 'mime', 'ukuran');
+            }
 
-            return $id;
-        });
+            $id = DB::transaction(function () use ($data, $request, $idFasilitas, $foto) {
+                $userId = $request->user()->id;
+                $id = DB::table('tiket')->insertGetId([
+                    'id_fasilitas' => $idFasilitas,
+                    'deskripsi' => $data['deskripsi'],
+                    'kategori' => $data['kategori'] ?? null,
+                    'id_pelapor' => $userId,
+                    'nomor_tiket' => 'LK-'.Str::ulid(),
+                ]);
+                $this->riwayat($id, $userId, null, 'dilaporkan');
+                foreach ($foto as $item) {
+                    DB::table('foto_tiket')->insert($item + ['id_tiket' => $id]);
+                }
 
-        return response()->json($this->tiket($id), 201);
+                return $id;
+            });
+        } catch (Throwable $exception) {
+            Storage::disk('local')->delete(array_column($foto, 'path'));
+            throw $exception;
+        }
+
+        return response()->json($this->tampilanTiket()->where('tiket.id', $id)->first(), 201);
     }
 
     public function show(Request $request, int $tiket): JsonResponse
     {
-        $data = $this->tiket($tiket);
-        if ($request->user()->peran !== 'admin_sarpras') {
-            $this->pelapor($request);
-            abort_unless((int) $data->id_pelapor === (int) $request->user()->id, 403);
-        }
+        $data = $this->tampilanTiket()->where('tiket.id', $tiket)->first() ?? abort(404);
+        $this->bolehMelihat($request, $data);
 
         return response()->json([
             'tiket' => $data,
             'riwayat' => DB::table('riwayat_status_tiket')->where('id_tiket', $tiket)->orderBy('id')->get(),
             'kelengkapan' => DB::table('permintaan_kelengkapan_tiket')->where('id_tiket', $tiket)->orderBy('id')->get(),
-            'pemakaian' => DB::table('pemakaian_suku_cadang')->where('id_tiket', $tiket)->orderBy('id')->get(),
+            'pemakaian' => DB::table('pemakaian_suku_cadang as p')
+                ->join('suku_cadang as s', 's.id', '=', 'p.id_suku_cadang')
+                ->where('p.id_tiket', $tiket)->orderBy('p.id')
+                ->get(['p.*', 's.nama as nama_suku_cadang', 's.satuan']),
+            'foto' => DB::table('foto_tiket')->where('id_tiket', $tiket)->orderBy('id')
+                ->get(['id', 'nama', 'mime', 'ukuran'])->map(function ($foto) use ($tiket) {
+                    $foto->url = "/api/tiket/{$tiket}/foto/{$foto->id}";
+                    return $foto;
+                }),
         ]);
+    }
+
+    public function foto(Request $request, int $tiket, int $foto): StreamedResponse
+    {
+        $this->bolehMelihat($request, $this->tiket($tiket));
+        $file = DB::table('foto_tiket')->where('id_tiket', $tiket)->where('id', $foto)->first() ?? abort(404);
+        $disk = Storage::disk('local');
+        abort_unless($disk->exists($file->path), 404);
+
+        return $disk->response($file->path, null, [
+            'Content-Type' => $file->mime,
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    private function tampilanTiket(): Builder
+    {
+        return DB::table('tiket')
+            ->join('fasilitas as f', 'f.id', '=', 'tiket.id_fasilitas')
+            ->join('ruangan as r', 'r.id', '=', 'f.id_ruangan')
+            ->join('pengguna as p', 'p.id', '=', 'tiket.id_pelapor')
+            ->select('tiket.*', 'f.nama as nama_fasilitas', 'r.id as id_ruangan', 'r.gedung',
+                'r.kode as kode_ruangan', 'r.nama as nama_ruangan',
+                'p.nama as nama_pelapor', 'p.surel as surel_pelapor', 'p.peran as peran_pelapor')
+            ->selectRaw('CASE WHEN EXISTS (SELECT 1 FROM permintaan_kelengkapan_tiket k WHERE k.id_tiket = tiket.id AND k.waktu_dijawab IS NULL) THEN 1 ELSE 0 END as menunggu_kelengkapan');
+    }
+
+    private function cariFasilitas(array $data): int
+    {
+        $ids = DB::table('fasilitas as f')->join('ruangan as r', 'r.id', '=', 'f.id_ruangan')
+            ->where('f.nama', $data['nama_fasilitas'])->where('r.gedung', $data['gedung'])
+            ->where('r.kode', $data['ruangan'])->limit(2)->pluck('f.id');
+
+        if ($ids->count() !== 1) {
+            throw ValidationException::withMessages([
+                'nama_fasilitas' => 'Fasilitas tidak ditemukan atau memiliki nama ganda di ruangan ini. Pilih fasilitas dari daftar.',
+            ]);
+        }
+
+        return (int) $ids->first();
+    }
+
+    private function bolehMelihat(Request $request, object $data): void
+    {
+        if ($request->user()->peran !== 'admin_sarpras') {
+            $this->pelapor($request);
+            abort_unless((int) $data->id_pelapor === (int) $request->user()->id, 403);
+        }
     }
 
     public function mintaKelengkapan(Request $request, int $tiket): JsonResponse
@@ -64,7 +152,7 @@ class TiketController extends Controller
         $data = $request->validate(['pesan' => 'required|string|max:5000']);
         $id = DB::transaction(function () use ($request, $tiket, $data) {
             $row = $this->tiket($tiket, true);
-            abort_unless($row->status === 'dilaporkan' && $row->waktu_verifikasi === null, 409, 'Tiket sudah diverifikasi atau dikerjakan.');
+            abort_unless($row->waktu_penolakan === null && $row->status === 'dilaporkan' && $row->waktu_verifikasi === null, 409, 'Tiket sudah diverifikasi atau dikerjakan.');
             abort_if($this->adaPermintaanTerbuka($tiket), 409, 'Masih ada permintaan yang belum dijawab.');
 
             return DB::table('permintaan_kelengkapan_tiket')->insertGetId($data + [
@@ -84,7 +172,7 @@ class TiketController extends Controller
             abort_unless((int) $row->id_pelapor === (int) $request->user()->id, 403);
             $query = DB::table('permintaan_kelengkapan_tiket')->where('id_tiket', $tiket)->where('id', $permintaan);
             abort_unless($query->exists(), 404);
-            abort_unless($row->status === 'dilaporkan' && $row->waktu_verifikasi === null, 409);
+            abort_unless($row->waktu_penolakan === null && $row->status === 'dilaporkan' && $row->waktu_verifikasi === null, 409);
             abort_unless($query->whereNull('waktu_dijawab')->update($data + ['waktu_dijawab' => now()]), 409, 'Permintaan sudah dijawab.');
         });
         return response()->json(['pesan' => 'Kelengkapan tersimpan.']);
@@ -94,7 +182,7 @@ class TiketController extends Controller
     {
         $this->admin($request);
         return $this->ubah($tiket, function ($row) use ($request, $tiket) {
-            abort_unless($row->status === 'dilaporkan' && $row->waktu_verifikasi === null, 409, 'Tiket sudah diverifikasi atau dikerjakan.');
+            abort_unless($row->waktu_penolakan === null && $row->status === 'dilaporkan' && $row->waktu_verifikasi === null, 409, 'Tiket sudah diverifikasi atau dikerjakan.');
             abort_if($this->adaPermintaanTerbuka($tiket), 409, 'Kelengkapan masih menunggu jawaban.');
 
             return ['diverifikasi_oleh' => $request->user()->id, 'waktu_verifikasi' => now()];
@@ -129,48 +217,102 @@ class TiketController extends Controller
     public function pemakaian(Request $request, int $tiket): JsonResponse
     {
         $this->admin($request);
-        $data = $request->validate([
-            'items' => 'required|array|min:1|max:50',
-            'items.*.id_suku_cadang' => 'required|integer|distinct|exists:suku_cadang,id',
-            'items.*.jumlah' => 'required|integer|min:1|max:2147483647',
-        ]);
+        $items = $this->validasiPemakaian($request, true)['items'];
+        $hasil = DB::transaction(function () use ($request, $tiket, $items) {
+            $this->sedangDikerjakan($this->tiket($tiket, true));
 
-        $hasil = DB::transaction(function () use ($request, $tiket, $data) {
-            $row = $this->tiket($tiket, true);
-            abort_unless($row->status === 'dikerjakan', 409, 'Tiket harus sedang dikerjakan.');
-
-            $hasil = [];
-            foreach (collect($data['items'])->sortBy('id_suku_cadang', SORT_NUMERIC) as $item) {
-                $stok = DB::table('suku_cadang')->where('id', $item['id_suku_cadang']);
-                $komponen = $stok->lockForUpdate()->first();
-                abort_unless($komponen, 404);
-                $jumlah = (int) $item['jumlah'];
-                abort_if($komponen->stok < $jumlah, 409, "Stok {$komponen->nama} tidak cukup.");
-                $id = DB::table('pemakaian_suku_cadang')->insertGetId([
-                    'id_tiket' => $tiket,
-                    'id_suku_cadang' => $komponen->id,
-                    'dicatat_oleh' => $request->user()->id,
-                    'jumlah' => $jumlah,
-                ]);
-                $stok->decrement('stok', $jumlah);
-                $hasil[] = ['id' => $id, 'id_suku_cadang' => $komponen->id, 'jumlah' => $jumlah];
-            }
-
-            return $hasil;
+            return $this->simpanPemakaian($tiket, $request->user()->id, $items);
         }, 3);
 
         return response()->json(['pemakaian' => $hasil], 201);
     }
 
+    public function tolak(Request $request, int $tiket): JsonResponse
+    {
+        $this->admin($request);
+        $data = $request->validate(['alasan_penolakan' => 'required|string|max:5000']);
+
+        return $this->ubah($tiket, function ($row) use ($request, $data) {
+            abort_unless($row->waktu_penolakan === null && $row->status === 'dilaporkan'
+                && $row->waktu_verifikasi === null, 409, 'Hanya tiket yang belum diverifikasi dapat ditolak.');
+
+            return $data + ['ditolak_oleh' => $request->user()->id, 'waktu_penolakan' => now()];
+        });
+    }
+
+    public function progres(Request $request, int $tiket): JsonResponse
+    {
+        $this->admin($request);
+        $data = $request->validate(['progres' => 'required|integer|min:0|max:99']);
+
+        return $this->ubah($tiket, function ($row) use ($data) {
+            $this->sedangDikerjakan($row);
+
+            return $data;
+        });
+    }
+
     public function selesai(Request $request, int $tiket): JsonResponse
     {
         $this->admin($request);
-        return $this->ubah($tiket, function ($row) use ($request, $tiket) {
-            abort_unless($row->status === 'dikerjakan', 409, 'Tiket harus sedang dikerjakan.');
-            $this->riwayat($tiket, $request->user()->id, $row->status, 'selesai');
+        $data = $this->validasiPemakaian($request, false);
 
-            return ['status' => 'selesai', 'waktu_selesai' => now()];
+        return $this->ubah($tiket, function ($row) use ($request, $tiket, $data) {
+            $this->sedangDikerjakan($row);
+            $aktor = $request->user()->id;
+            $this->simpanPemakaian($tiket, $aktor, $data['items'] ?? []);
+            $this->riwayat($tiket, $aktor, $row->status, 'selesai');
+
+            return [
+                'status' => 'selesai',
+                'waktu_selesai' => now(),
+                'progres' => 100,
+                'catatan_penyelesaian' => $data['catatan_penyelesaian'] ?? null,
+            ];
         });
+    }
+
+    private function validasiPemakaian(Request $request, bool $wajib): array
+    {
+        $rules = [
+            'items' => ($wajib ? 'required' : 'sometimes').'|array|min:1|max:50',
+            'items.*.id_suku_cadang' => 'required|integer|distinct|exists:suku_cadang,id',
+            'items.*.jumlah' => 'required|integer|min:1|max:2147483647',
+            'items.*.keterangan' => 'nullable|string|max:5000',
+        ];
+        if (!$wajib) {
+            $rules['catatan_penyelesaian'] = 'nullable|string|max:5000';
+        }
+
+        return $request->validate($rules);
+    }
+
+    private function sedangDikerjakan(object $tiket): void
+    {
+        abort_unless($tiket->status === 'dikerjakan', 409, 'Tiket harus sedang dikerjakan.');
+    }
+
+    private function simpanPemakaian(int $tiket, int $aktor, array $items): array
+    {
+        $hasil = [];
+        foreach (collect($items)->sortBy('id_suku_cadang', SORT_NUMERIC) as $item) {
+            $stok = DB::table('suku_cadang')->where('id', $item['id_suku_cadang']);
+            $komponen = $stok->lockForUpdate()->first();
+            abort_unless($komponen, 404);
+            $jumlah = (int) $item['jumlah'];
+            abort_if($komponen->stok < $jumlah, 409, "Stok {$komponen->nama} tidak cukup.");
+            $id = DB::table('pemakaian_suku_cadang')->insertGetId([
+                'id_tiket' => $tiket,
+                'id_suku_cadang' => $komponen->id,
+                'dicatat_oleh' => $aktor,
+                'jumlah' => $jumlah,
+                'keterangan' => $item['keterangan'] ?? null,
+            ]);
+            $stok->decrement('stok', $jumlah);
+            $hasil[] = ['id' => $id, 'id_suku_cadang' => $komponen->id, 'jumlah' => $jumlah];
+        }
+
+        return $hasil;
     }
 
     private function ubah(int $id, callable $perubahan): JsonResponse
@@ -200,7 +342,7 @@ class TiketController extends Controller
 
     private function siapDiperiksa(object $tiket): void
     {
-        abort_unless($tiket->status === 'dilaporkan' && $tiket->waktu_verifikasi !== null, 409, 'Tiket harus sudah diverifikasi dan belum dikerjakan.');
+        abort_unless($tiket->waktu_penolakan === null && $tiket->status === 'dilaporkan' && $tiket->waktu_verifikasi !== null, 409, 'Tiket harus sudah diverifikasi dan belum dikerjakan.');
     }
 
     private function riwayat(int $id, int $aktor, ?string $asal, string $tujuan): void

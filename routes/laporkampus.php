@@ -12,6 +12,8 @@ Route::prefix('api')->group(function () {
 
     Route::middleware('auth')->group(function () {
         Route::get('auth/me', [SesiController::class, 'profil']);
+        Route::patch('auth/profil', [SesiController::class, 'ubahNama']);
+        Route::patch('auth/password', [SesiController::class, 'ubahPassword'])->middleware('throttle:10,1');
         Route::post('auth/logout', [SesiController::class, 'logout']);
         Route::get('ruangan', [DataMasterController::class, 'ruangan']);
         Route::get('ruangan/{ruangan}/fasilitas', [DataMasterController::class, 'fasilitas'])->whereNumber('ruangan');
@@ -26,6 +28,9 @@ Route::prefix('api')->group(function () {
             Route::patch('kelengkapan/{permintaan}', [TiketController::class, 'jawab'])->whereNumber('permintaan');
             Route::post('verifikasi', [TiketController::class, 'verifikasi']);
             Route::patch('kondisi-suku-cadang', [TiketController::class, 'kondisi']);
+            Route::get('foto/{foto}', [TiketController::class, 'foto'])->whereNumber('foto');
+            Route::patch('progres', [TiketController::class, 'progres']);
+            Route::post('tolak', [TiketController::class, 'tolak']);
             Route::post('mulai', [TiketController::class, 'mulai']);
             Route::post('pemakaian', [TiketController::class, 'pemakaian']);
             Route::post('selesai', [TiketController::class, 'selesai']);
