@@ -31,8 +31,8 @@ export function AppLayout({ role, children }: { role: Role; children: ReactNode 
   const navigate = useNavigate()
   const nav = navByRole[role]
 
-  const handleLogout = () => {
-    logout()
+  const handleLogout = async () => {
+    await logout()
     navigate('/login')
   }
 

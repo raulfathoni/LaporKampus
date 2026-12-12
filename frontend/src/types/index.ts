@@ -1,3 +1,5 @@
+import type { ApiFoto, ApiKelengkapan, ApiPemakaian } from '../services/api'
+
 export type Role = 'pelapor' | 'admin' | 'kabag'
 
 export type ReportStatus =
@@ -20,7 +22,10 @@ export type ReportPhoto = {
   name: string
   type: string
   size: number
+  url?: string
 }
+
+export type ReportCategory = 'Elektrikal' | 'Bangunan' | 'Furniture' | 'Internet' | 'Kebersihan'
 
 export type Report = {
   id: string
@@ -29,16 +34,25 @@ export type Report = {
   reporterName: string
   reporterType: 'Mahasiswa' | 'Dosen'
   reporterEmail: string
+  facilityId?: number
   facilityName: string
-  category: 'Elektrikal' | 'Bangunan' | 'Furniture' | 'Internet' | 'Kebersihan'
+  category: ReportCategory | 'Tanpa kategori'
   location: string
   building?: string
   room?: string
+  roomCode?: string
   description: string
   photo?: string
   photos?: ReportPhoto[]
+  apiPhotos?: ApiFoto[]
   date: string
   status: ReportStatus
+  rawStatus?: 'dilaporkan' | 'dikerjakan' | 'selesai'
+  kondisiSukuCadang?: 'belum_dicek' | 'belum_tersedia' | 'tersedia' | 'tidak_diperlukan'
+  menungguKelengkapan?: boolean
+  isVerified?: boolean
+  rejectionTime?: string | null
+  rejectionReason?: string | null
   timeline: TimelineItem[]
   partsAvailable: boolean
   sparePartUsage?: string
@@ -49,13 +63,15 @@ export type Report = {
   completionDate?: string
   workProgress?: number
   requestedInfo?: string
+  kelengkapanList?: ApiKelengkapan[]
+  pemakaianList?: ApiPemakaian[]
 }
 
 export type User = {
   id: string
   name: string
   email: string
-  password: string
+  password?: string
   role: Role
   reporterType?: 'Mahasiswa' | 'Dosen'
   isActive: boolean
