@@ -1,0 +1,19 @@
+.git
+.vercel
+.env
+.env.*
+**/.env
+**/.env.*
+**/node_modules
+vendor
+backend/vendor
+backend/Database sql/
+backend/auth.json
+/bootstrap/
+/storage/
+frontend/dist/
+backend/storage/logs
+backend/storage/app/private/**
+backend/storage/framework/sessions/**
+**/*.sqlite
+**/*.log

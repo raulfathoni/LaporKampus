@@ -414,6 +414,88 @@
         }
       }
     },
+    "/suku-cadang/{sukuCadang}/stok": {
+      "patch": {
+        "operationId": "ubahStokSukuCadang",
+        "tags": [
+          "Data Master"
+        ],
+        "summary": "Ubah stok suku cadang",
+        "description": "Khusus Admin Sarpras. Isi jumlah akhir yang tersedia, termasuk 0 bila habis. Ambil stok_sebelumnya dari hasil GET /suku-cadang. Muat ulang stok jika respons 409.",
+        "parameters": [
+          {
+            "name": "sukuCadang",
+            "in": "path",
+            "description": "ID numerik suku cadang.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "stok",
+                  "stok_sebelumnya"
+                ],
+                "properties": {
+                  "stok": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "stok_sebelumnya": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                }
+              },
+              "example": {
+                "stok": 12,
+                "stok_sebelumnya": 7
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Suku cadang dengan stok terbaru.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SukuCadang"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    },
     "/tiket": {
       "get": {
         "operationId": "daftarTiket",
@@ -1858,7 +1940,9 @@
             "minimum": 1
           },
           "nomor_tiket": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^LK-[0-9]{6,}$",
+            "example": "LK-000001"
           },
           "id_pelapor": {
             "type": "integer",

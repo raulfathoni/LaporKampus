@@ -8,11 +8,12 @@ return new class extends Migration
     public function up(): void
     {
         if (in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
+            // Append new labels to keep the existing ENUM positions on TiDB.
             DB::statement(
-                "ALTER TABLE riwayat_status_tiket MODIFY COLUMN status_sebelumnya ENUM('dilaporkan','menunggu_kelengkapan','menunggu_suku_cadang','dikerjakan','menunggu_stok_suku_cadang','selesai','ditolak') NULL"
+                "ALTER TABLE riwayat_status_tiket MODIFY COLUMN status_sebelumnya ENUM('dilaporkan','dikerjakan','menunggu_stok_suku_cadang','selesai','menunggu_kelengkapan','menunggu_suku_cadang','ditolak') NULL"
             );
             DB::statement(
-                "ALTER TABLE riwayat_status_tiket MODIFY COLUMN status_baru ENUM('dilaporkan','menunggu_kelengkapan','menunggu_suku_cadang','dikerjakan','menunggu_stok_suku_cadang','selesai','ditolak') NOT NULL"
+                "ALTER TABLE riwayat_status_tiket MODIFY COLUMN status_baru ENUM('dilaporkan','dikerjakan','menunggu_stok_suku_cadang','selesai','menunggu_kelengkapan','menunggu_suku_cadang','ditolak') NOT NULL"
             );
         }
     }

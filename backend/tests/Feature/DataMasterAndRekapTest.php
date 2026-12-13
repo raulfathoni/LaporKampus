@@ -106,4 +106,24 @@ class DataMasterAndRekapTest extends TestCase
         $this->assertArrayHasKey('selesai', $response->json('status_laporan_masuk'));
         $this->assertArrayNotHasKey('dilaporkan', $response->json('status_laporan_masuk'));
     }
+
+    public function test_admin_mengubah_stok_dengan_validasi_dan_pemeriksaan_stok_terbaru(): void
+    {
+        $url = "/api/suku-cadang/{$this->partTersediaId}/stok";
+        $awal = (int) DB::table('suku_cadang')->where('id', $this->partTersediaId)->value('stok');
+        $payload = ['stok' => 0, 'stok_sebelumnya' => $awal];
+
+        $this->patchJson($url, $payload)->assertUnauthorized();
+        $this->actingAs($this->mahasiswa)->patchJson($url, $payload)->assertForbidden();
+        $this->actingAs($this->admin)->patchJson($url, ['stok' => -1, 'stok_sebelumnya' => $awal])
+            ->assertUnprocessable()->assertJsonValidationErrors('stok');
+        $this->patchJson('/api/suku-cadang/99999/stok', $payload)->assertNotFound();
+        $this->patchJson($url, $payload)->assertOk()->assertJsonPath('stok', 0);
+        $this->assertDatabaseHas('suku_cadang', ['id' => $this->partTersediaId, 'stok' => 0]);
+
+        $this->patchJson($url, ['stok' => 7, 'stok_sebelumnya' => $awal])->assertConflict();
+        $this->assertDatabaseHas('suku_cadang', ['id' => $this->partTersediaId, 'stok' => 0]);
+        $this->patchJson($url, ['stok' => 7, 'stok_sebelumnya' => 0])->assertOk()->assertJsonPath('stok', 7);
+        $this->assertDatabaseHas('suku_cadang', ['id' => $this->partTersediaId, 'stok' => 7]);
+    }
 }

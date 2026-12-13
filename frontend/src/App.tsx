@@ -5,6 +5,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pi
 import { AppProvider, useApp } from './contexts/AppContext'
 import { AppLayout } from './components/layout/AppLayout'
 import { ProfilePage } from './components/common/ProfilePage'
+import { StockPage } from './components/admin/StockPage'
 import { StatusBadge } from './components/common/StatusBadge'
 import { statusConfig } from './config/statusConfig'
 import {
@@ -186,6 +187,10 @@ function CreateReport() {
     if (!selectedRuanganId || !selectedFasilitasId || !description.trim()) {
       return setError('Ruangan, fasilitas, dan deskripsi kerusakan wajib diisi.')
     }
+    const maxPhotoBytes = Number(import.meta.env.VITE_FOTO_TOTAL_MAX)
+    if (maxPhotoBytes > 0 && photoFiles.reduce((total, file) => total + file.size, 0) > maxPhotoBytes) {
+      return setError('Total foto maksimal 4 MB per laporan.')
+    }
     setSubmitting(true)
     try {
       const formData = new FormData()
@@ -304,7 +309,7 @@ function CreateReport() {
         <label className="upload-box">
           <Upload size={28} />
           <strong>Unggah atau pilih foto</strong>
-          <span>Maksimal 5 foto (JPG, JPEG, PNG, atau WebP) — maksimal 4 MB per foto</span>
+          <span>Maksimal 5 foto (JPG, JPEG, PNG, atau WebP) â€” maksimal 4 MB per foto</span>
           <input type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple onChange={(e) => addPhotos(e.target.files)} />
         </label>
         {photoPreviews.length > 0 && (
@@ -803,7 +808,7 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
                       {canResumeFromWaitStock ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
                       <span>
                         <strong>{report.pendingPartName || `Suku Cadang #${report.pendingPartId}`}</strong>
-                        {' — '}
+                        {' â€” '}
                         Kebutuhan {pendingNeededQty} {report.pendingPartUnit || 'unit'}, stok saat penundaan:{' '}
                         {latestWaitStockHistory?.stockAtPause ?? report.pendingPartStock ?? 0} {report.pendingPartUnit || 'unit'},
                         {' '}stok saat ini: {livePendingStock} {report.pendingPartUnit || 'unit'}.
@@ -966,7 +971,7 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
         <div className="profile-modal" onClick={(event) => event.stopPropagation()}>
           <div className="modal-header">
             <h2>Konfirmasi Perubahan Status</h2>
-            <button type="button" disabled={actionBusy} onClick={() => setConfirmWaitStock(false)} aria-label="Tutup">×</button>
+            <button type="button" disabled={actionBusy} onClick={() => setConfirmWaitStock(false)} aria-label="Tutup">Ã—</button>
           </div>
           <p className="modal-message">
             Apakah Anda yakin ingin mengubah status pekerjaan menjadi <strong>Menunggu Stok Suku Cadang</strong>?
@@ -1007,7 +1012,7 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
         </div>
       </div>
     )}
-    {lightboxUrl && <div className="lightbox" role="dialog" aria-modal="true" aria-label="Preview foto bukti kerusakan" onClick={() => setLightboxUrl(null)}><button type="button" className="lightbox-close" onClick={() => setLightboxUrl(null)} aria-label="Tutup preview">×</button><img src={lightboxUrl} alt="Foto bukti kerusakan ukuran besar" onClick={(event) => event.stopPropagation()} /></div>}
+    {lightboxUrl && <div className="lightbox" role="dialog" aria-modal="true" aria-label="Preview foto bukti kerusakan" onClick={() => setLightboxUrl(null)}><button type="button" className="lightbox-close" onClick={() => setLightboxUrl(null)} aria-label="Tutup preview">Ã—</button><img src={lightboxUrl} alt="Foto bukti kerusakan ukuran besar" onClick={(event) => event.stopPropagation()} /></div>}
   </>
 }
 
@@ -1225,6 +1230,7 @@ function AppRoutes() {
         <Route path="/admin" element={<Protected role="admin"><AdminDashboard /></Protected>} />
         <Route path="/admin/reports" element={<Protected role="admin"><AdminReports /></Protected>} />
         <Route path="/admin/work" element={<Protected role="admin"><AdminWork /></Protected>} />
+        <Route path="/admin/stok" element={<Protected role="admin"><StockPage /></Protected>} />
         <Route path="/admin/detail/:id" element={<Protected role="admin"><ReportDetail canAdmin /></Protected>} />
         <Route path="/admin/profile" element={<Protected role="admin"><ProfilePage /></Protected>} />
         <Route path="/kabag" element={<Protected role="kabag"><KabagDashboard /></Protected>} />

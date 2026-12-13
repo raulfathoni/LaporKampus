@@ -78,6 +78,7 @@ class TiketWorkflowTest extends TestCase
             ->assertJsonPath('kategori', 'Elektrikal');
 
         $tiketId = $created->json('id');
+        $created->assertJsonPath('nomor_tiket', sprintf('LK-%06d', $tiketId));
 
         // Pembuatan tiket dosen menggunakan nama_fasilitas + gedung + ruangan
         $this->actingAs($this->dosen)->postJson('/api/tiket', [
@@ -116,6 +117,32 @@ class TiketWorkflowTest extends TestCase
             'foto' => [$fotoRollback],
         ], ['Accept' => 'application/json'])->assertStatus(500);
         $this->assertCount(0, Storage::disk('local')->allFiles('foto-tiket'));
+    }
+
+    public function test_migrasi_menyeragamkan_nomor_tiket_tanpa_mengubah_id_atau_tanggal(): void
+    {
+        $data = [
+            'id_pelapor' => $this->mahasiswa->id,
+            'id_fasilitas' => $this->fasilitas1Id,
+            'deskripsi' => 'Laporan lama',
+            'waktu_diperbarui' => '2026-12-12 12:00:00',
+        ];
+        DB::table('tiket')->insert([
+            $data + ['id' => 41, 'nomor_tiket' => 'LK-000042'],
+            $data + ['id' => 42, 'nomor_tiket' => 'LK-2025-003'],
+            $data + ['id' => 43, 'nomor_tiket' => 'LK-000043'],
+        ]);
+        $migration = require database_path('migrations/2026_12_13_000004_seragamkan_nomor_tiket.php');
+        $migration->up();
+        $migration->up();
+
+        foreach ([41, 42, 43] as $id) {
+            $this->assertDatabaseHas('tiket', [
+                'id' => $id,
+                'nomor_tiket' => sprintf('LK-%06d', $id),
+                'waktu_diperbarui' => $data['waktu_diperbarui'],
+            ]);
+        }
     }
 
     public function test_alur_kelengkapan_verifikasi_kondisi_progres_dan_selesai(): void

@@ -1,0 +1,7 @@
+{
+  "name": "laporkampus/vercel-build",
+  "description": "Installs the backend dependencies for the Vercel PHP function",
+  "scripts": {
+    "vercel": "@composer --working-dir=backend install --no-dev --no-interaction --prefer-dist --no-scripts --optimize-autoloader"
+  }
+}

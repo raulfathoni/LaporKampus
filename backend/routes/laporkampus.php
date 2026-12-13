@@ -18,6 +18,7 @@ Route::prefix('api')->group(function () {
         Route::get('ruangan', [DataMasterController::class, 'ruangan']);
         Route::get('ruangan/{ruangan}/fasilitas', [DataMasterController::class, 'fasilitas'])->whereNumber('ruangan');
         Route::get('suku-cadang', [DataMasterController::class, 'sukuCadang']);
+        Route::patch('suku-cadang/{sukuCadang}/stok', [DataMasterController::class, 'ubahStok'])->whereNumber('sukuCadang');
         Route::get('rekap', RekapController::class);
         Route::get('tiket', [TiketController::class, 'index']);
         Route::post('tiket', [TiketController::class, 'store']);

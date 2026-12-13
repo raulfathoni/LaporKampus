@@ -30,6 +30,28 @@ class DataMasterController extends Controller
         return response()->json(DB::table('suku_cadang')->orderBy('nama')->get());
     }
 
+    public function ubahStok(Request $request, int $sukuCadang): JsonResponse
+    {
+        abort_unless($request->user()->peran === 'admin_sarpras', 403);
+        $data = $request->validate([
+            'stok' => 'required|integer|min:0|max:4294967295',
+            'stok_sebelumnya' => 'required|integer|min:0|max:4294967295',
+        ]);
+
+        $komponen = DB::transaction(function () use ($sukuCadang, $data) {
+            $query = DB::table('suku_cadang')->where('id', $sukuCadang);
+            $komponen = $query->lockForUpdate()->first() ?? abort(404);
+            abort_unless((int) $komponen->stok === (int) $data['stok_sebelumnya'], 409, 'Stok sudah berubah. Muat ulang stok sebelum menyimpan lagi.');
+
+            $komponen->stok = (int) $data['stok'];
+            $query->update(['stok' => $komponen->stok]);
+
+            return $komponen;
+        }, 3);
+
+        return response()->json($komponen);
+    }
+
     private function bolehMelihatLokasi(Request $request): void
     {
         abort_unless(in_array($request->user()->peran, ['mahasiswa', 'dosen', 'admin_sarpras'], true), 403);

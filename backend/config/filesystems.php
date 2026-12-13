@@ -2,6 +2,8 @@
 
 return [
 
+    'foto_tiket_database' => env('FOTO_TIKET_DATABASE', false),
+
     /*
     |--------------------------------------------------------------------------
     | Default Filesystem Disk

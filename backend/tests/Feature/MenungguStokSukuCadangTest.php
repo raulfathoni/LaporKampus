@@ -50,6 +50,9 @@ class MenungguStokSukuCadangTest extends TestCase
         $migration5 = require database_path('migrations/2026_12_13_000003_perluas_status_riwayat_tiket.php');
         $migration5->up();
 
+        $migrationFoto = require database_path('migrations/2026_12_13_000003_simpan_foto_tiket_di_database.php');
+        $migrationFoto->up();
+
         $pelaporId = DB::table('pengguna')->insertGetId([
             'nama' => 'Mahasiswa Uji',
             'surel' => 'mahasiswa@laporkampus.ac.id',
@@ -176,6 +179,27 @@ class MenungguStokSukuCadangTest extends TestCase
             $table->unsignedInteger('jumlah');
             $table->dateTime('waktu_pemakaian')->useCurrent();
         });
+    }
+
+    public function test_foto_database_tetap_privat_dan_bisa_diambil(): void
+    {
+        config(['filesystems.foto_tiket_database' => true]);
+        $gambar = \Illuminate\Http\UploadedFile::fake()->image('bukti.png', 8, 8);
+        $gambarAsli = $gambar->get();
+        $idFasilitas = DB::table('fasilitas')->value('id');
+
+        $baru = $this->actingAs($this->pelapor)->post('/api/tiket', [
+            'id_fasilitas' => $idFasilitas,
+            'deskripsi' => 'Uji unggah foto',
+            'foto' => [$gambar],
+        ], ['Accept' => 'application/json'])->assertCreated();
+        $id = $baru->json('id');
+        $detail = $this->getJson("/api/tiket/$id")->assertOk();
+        $url = $detail->json('foto.0.url');
+        $detail->assertJsonMissingPath('foto.0.isi_base64');
+        $this->assertSame($gambarAsli, $this->get($url)->assertOk()->streamedContent());
+        $this->actingAs($this->admin)->get($url)->assertOk();
+        $this->assertSame($gambarAsli, base64_decode(DB::table('foto_tiket')->where('id_tiket',$id)->value('isi_base64'), true));
     }
 
     public function test_pemakaian_gagal_jika_stok_habis_atau_tidak_cukup_dan_stok_tidak_negatif(): void

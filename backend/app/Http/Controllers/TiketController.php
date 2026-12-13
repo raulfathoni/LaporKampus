@@ -2,16 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\NomorTiket;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
-use Illuminate\Support\Str;
 
 class TiketController extends Controller
 {
@@ -42,14 +43,28 @@ class TiketController extends Controller
 
         $idFasilitas = $data['id_fasilitas'] ?? $this->cariFasilitas($data);
         $foto = [];
+        $files = $request->file('foto', []);
+        $simpanDiDatabase = config('filesystems.foto_tiket_database');
+        if ($simpanDiDatabase && collect($files)->sum(fn ($file) => $file->getSize()) > 4_000_000) {
+            throw ValidationException::withMessages(['foto' => 'Total foto maksimal 4 MB per laporan.']);
+        }
         try {
-            foreach ($request->file('foto', []) as $file) {
+            foreach ($files as $file) {
                 $nama = mb_substr(basename(str_replace(chr(92), '/', $file->getClientOriginalName())), 0, 255);
                 $mime = $file->getMimeType();
                 $ukuran = $file->getSize();
-                $path = $file->store('foto-tiket', 'local');
-                abort_unless($path, 500, 'Foto gagal disimpan.');
-                $foto[] = compact('path', 'nama', 'mime', 'ukuran');
+                if ($simpanDiDatabase) {
+                    $isi = $file->get();
+                    abort_unless(is_string($isi), 500, 'Foto gagal dibaca.');
+                    $foto[] = compact('nama', 'mime', 'ukuran') + [
+                        'path' => 'database/'.Str::uuid(),
+                        'isi_base64' => base64_encode($isi),
+                    ];
+                } else {
+                    $path = $file->store('foto-tiket', 'local');
+                    abort_unless($path, 500, 'Foto gagal disimpan.');
+                    $foto[] = compact('path', 'nama', 'mime', 'ukuran');
+                }
             }
 
             $id = DB::transaction(function () use ($data, $request, $idFasilitas, $foto) {
@@ -61,11 +76,7 @@ class TiketController extends Controller
                     'id_pelapor' => $userId,
                     'nomor_tiket' => 'TEMP-'.Str::ulid(),
                 ]);
-                DB::table('tiket')
-                ->where('id', $id)
-                ->update([
-                    'nomor_tiket' => 'LK-' . str_pad($id, 6, '0', STR_PAD_LEFT),
-                ]);
+                DB::table('tiket')->where('id', $id)->update(['nomor_tiket' => NomorTiket::dariId($id)]);
                 $this->riwayat($id, $userId, null, 'dilaporkan');
                 foreach ($foto as $item) {
                     DB::table('foto_tiket')->insert($item + ['id_tiket' => $id]);
@@ -74,7 +85,9 @@ class TiketController extends Controller
                 return $id;
             });
         } catch (Throwable $exception) {
-            Storage::disk('local')->delete(array_column($foto, 'path'));
+            if (!$simpanDiDatabase) {
+                Storage::disk('local')->delete(array_column($foto, 'path'));
+            }
             throw $exception;
         }
 
@@ -110,14 +123,24 @@ class TiketController extends Controller
     {
         $this->bolehMelihat($request, $this->tiket($tiket));
         $file = DB::table('foto_tiket')->where('id_tiket', $tiket)->where('id', $foto)->first() ?? abort(404);
-        $disk = Storage::disk('local');
-        abort_unless($disk->exists($file->path), 404);
-
-        return $disk->response($file->path, null, [
+        $headers = [
             'Content-Type' => $file->mime,
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
-        ]);
+        ];
+        if (($file->isi_base64 ?? null) !== null) {
+            $isi = base64_decode($file->isi_base64, true);
+            abort_unless(is_string($isi), 404);
+
+            return response()->stream(static function () use ($isi): void {
+                echo $isi;
+            }, 200, $headers);
+        }
+
+        $disk = Storage::disk('local');
+        abort_unless($disk->exists($file->path), 404);
+
+        return $disk->response($file->path, null, $headers);
     }
 
     private function tampilanTiket(): Builder

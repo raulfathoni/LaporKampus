@@ -56,6 +56,7 @@ Semua path di bawah berawalan `/api`. Gunakan ID numerik tiket dari field `id` p
 | GET /ruangan | Mahasiswa, Dosen, Admin | Array ruangan berisi id, gedung, kode, nama |
 | GET /ruangan/{ruangan}/fasilitas | Mahasiswa, Dosen, Admin | Array fasilitas berisi id, id_ruangan, kode, nama |
 | GET /suku-cadang | Admin | Array id, kode, nama, satuan, stok |
+| PATCH /suku-cadang/{sukuCadang}/stok | Admin | Jumlah akhir di stok dan nilai yang terakhir dilihat di stok_sebelumnya. 200, data komponen terbaru. 409 jika stok sudah berubah |
 | GET /tiket?page=1 | Mahasiswa, Dosen, Admin | Paginasi 20 baris. Array tiket di data. Pelapor hanya melihat tiket sendiri |
 | POST /tiket | Mahasiswa, Dosen | id_fasilitas, deskripsi. 201, objek tiket |
 | GET /tiket/{tiket} | Pelapor pemilik, Admin | Objek tiket, riwayat, kelengkapan, dan pemakaian |

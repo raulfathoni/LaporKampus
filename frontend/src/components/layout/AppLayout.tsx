@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom'
-import { BarChart3, ClipboardList, FileCheck2, Home, LogOut, Menu, PieChart, PlusCircle, UserRound, Wrench, X } from 'lucide-react'
+import { BarChart3, ClipboardList, FileCheck2, Home, LogOut, Menu, Package, PieChart, PlusCircle, UserRound, Wrench, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useApp } from '../../contexts/AppContext'
 import type { Role } from '../../types'
@@ -15,6 +15,7 @@ const navByRole: Record<Role, { label: string; path: string; icon: typeof Home }
     { label: 'Dashboard', path: '/admin', icon: Home },
     { label: 'Manajemen Laporan', path: '/admin/reports', icon: ClipboardList },
     { label: 'Pengelolaan Perbaikan', path: '/admin/work', icon: Wrench },
+    { label: 'Stok Suku Cadang', path: '/admin/stok', icon: Package },
     { label: 'Profil', path: '/admin/profile', icon: UserRound },
   ],
   kabag: [

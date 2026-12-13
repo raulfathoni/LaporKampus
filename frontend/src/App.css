@@ -706,6 +706,24 @@ td small {
   gap: 10px;
 }
 
+.stock-page {
+  display: grid;
+  gap: 16px;
+  max-width: 1100px;
+}
+
+.stock-page .page-header {
+  margin-bottom: 0;
+}
+
+.stock-page .form-actions {
+  margin-top: 16px;
+}
+
+.stock-page table {
+  min-width: 360px;
+}
+
 .back-button {
   border: 0;
   background: transparent;
