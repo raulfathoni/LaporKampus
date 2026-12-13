@@ -50,6 +50,7 @@ export type ApiPemakaian = {
   id?: number
   id_suku_cadang: number
   nama?: string
+  nama_suku_cadang?: string
   satuan?: string
   jumlah: number
   keterangan?: string | null
@@ -58,12 +59,23 @@ export type ApiPemakaian = {
 export type ApiRiwayat = {
   id?: number
   status?: string
+  status_sebelumnya?: string | null
+  status_baru?: string
+  diubah_oleh?: number
+  nama_admin?: string | null
+  catatan?: string | null
+  id_suku_cadang?: number | null
+  nama_suku_cadang?: string | null
+  satuan_suku_cadang?: string | null
+  jumlah_dibutuhkan?: number | null
+  stok_saat_penundaan?: number | null
   judul?: string
   title?: string
   deskripsi?: string
   description?: string
   keterangan?: string
   created_at?: string
+  waktu_dibuat?: string
   waktu?: string
 }
 
@@ -82,8 +94,14 @@ export type ApiTiket = {
   kode_ruangan?: string
   nama_ruangan?: string
   deskripsi: string
-  status: 'dilaporkan' | 'dikerjakan' | 'selesai'
+  status: 'dilaporkan' | 'dikerjakan' | 'menunggu_stok_suku_cadang' | 'selesai'
   kondisi_suku_cadang?: 'belum_dicek' | 'belum_tersedia' | 'tersedia' | 'tidak_diperlukan'
+  id_suku_cadang_tunggu?: number | null
+  jumlah_suku_cadang_tunggu?: number | null
+  catatan_tunggu_stok?: string | null
+  nama_suku_cadang_tunggu?: string | null
+  satuan_suku_cadang_tunggu?: string | null
+  stok_suku_cadang_tunggu?: number | null
   menunggu_kelengkapan?: number | boolean
   progres?: number | null
   waktu_verifikasi?: string | null
@@ -114,7 +132,7 @@ export type ApiRekap = {
   perbaikan_selesai: number
   fasilitas: Array<{
     id_fasilitas?: number
-    nama_fasilitas?: string
+    nama?: string
     gedung?: string
     kode_ruangan?: string
     jumlah?: number

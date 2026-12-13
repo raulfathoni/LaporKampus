@@ -7,7 +7,11 @@ import {
   apiMe,
   apiRequest,
   apiUpdateProfile,
+  type ApiFoto,
+  type ApiKelengkapan,
   type ApiPaginated,
+  type ApiPemakaian,
+  type ApiRiwayat,
   type ApiTiket,
   type ApiUser,
 } from '../services/api'
@@ -38,6 +42,7 @@ function mapApiUser(apiUser: ApiUser): User {
 function mapTiketStatus(t: ApiTiket): ReportStatus {
   if (t.waktu_penolakan) return 'Ditolak'
   if (t.status === 'selesai') return 'Selesai'
+  if (t.status === 'menunggu_stok_suku_cadang') return 'Menunggu Stok Suku Cadang'
   if (t.status === 'dikerjakan') return 'Dikerjakan'
   if (t.menunggu_kelengkapan) return 'Menunggu Kelengkapan'
   if (t.kondisi_suku_cadang === 'belum_tersedia') return 'Ditunda / Menunggu Suku Cadang'
@@ -56,8 +61,29 @@ function mapRiwayatStatus(raw?: string): ReportStatus {
       return 'Menunggu Kelengkapan'
     case 'menunggu_suku_cadang':
       return 'Ditunda / Menunggu Suku Cadang'
+    case 'menunggu_stok_suku_cadang':
+      return 'Menunggu Stok Suku Cadang'
     default:
       return 'Menunggu Verifikasi'
+  }
+}
+
+function defaultRiwayatText(status: ReportStatus): { title: string; description: string } {
+  switch (status) {
+    case 'Dikerjakan':
+      return { title: 'Perbaikan dikerjakan', description: 'Tim sarpras sedang mengerjakan perbaikan fasilitas.' }
+    case 'Menunggu Stok Suku Cadang':
+      return { title: 'Menunggu Stok Suku Cadang', description: 'Perbaikan ditunda sementara karena stok suku cadang belum mencukupi.' }
+    case 'Selesai':
+      return { title: 'Perbaikan selesai', description: 'Pekerjaan perbaikan fasilitas telah selesai dilakukan.' }
+    case 'Ditolak':
+      return { title: 'Laporan ditolak', description: 'Laporan ditolak oleh Admin Sarpras.' }
+    case 'Menunggu Kelengkapan':
+      return { title: 'Menunggu kelengkapan', description: 'Admin meminta informasi tambahan dari pelapor.' }
+    case 'Ditunda / Menunggu Suku Cadang':
+      return { title: 'Ditunda / Menunggu Suku Cadang', description: 'Suku cadang belum tersedia sebelum perbaikan dimulai.' }
+    default:
+      return { title: 'Laporan diterima', description: 'Laporan tercatat di sistem.' }
   }
 }
 
@@ -70,12 +96,24 @@ function mapTiketToReport(t: ApiTiket): Report {
   const completionDate = t.waktu_selesai ? t.waktu_selesai.slice(0, 10) : undefined
 
   const timeline: TimelineItem[] = (t.riwayat && t.riwayat.length > 0)
-    ? t.riwayat.map((item) => ({
-        status: mapRiwayatStatus(item.status),
-        title: item.judul || item.title || item.status || 'Pembaruan',
-        description: item.deskripsi || item.description || item.keterangan || '-',
-        date: item.created_at || item.waktu || '-',
-      }))
+    ? t.riwayat.map((item) => {
+        const mappedStatus = mapRiwayatStatus(item.status_baru || item.status)
+        const fallback = defaultRiwayatText(mappedStatus)
+        return {
+          id: item.id,
+          status: mappedStatus,
+          title: item.judul || item.title || fallback.title,
+          description: item.deskripsi || item.description || item.keterangan || item.catatan || fallback.description,
+          date: item.waktu_dibuat || item.created_at || item.waktu || '-',
+          note: item.catatan ?? null,
+          partId: item.id_suku_cadang ?? null,
+          partName: item.nama_suku_cadang ?? null,
+          partUnit: item.satuan_suku_cadang ?? null,
+          neededQty: item.jumlah_dibutuhkan ?? null,
+          stockAtPause: item.stok_saat_penundaan ?? null,
+          adminName: item.nama_admin ?? null,
+        }
+      })
     : [{
         status,
         title: 'Laporan diterima',
@@ -112,6 +150,12 @@ function mapTiketToReport(t: ApiTiket): Report {
     status,
     rawStatus: t.status,
     kondisiSukuCadang: t.kondisi_suku_cadang,
+    pendingPartId: t.id_suku_cadang_tunggu ?? null,
+    pendingPartName: t.nama_suku_cadang_tunggu ?? null,
+    pendingPartUnit: t.satuan_suku_cadang_tunggu ?? null,
+    pendingPartStock: t.stok_suku_cadang_tunggu ?? null,
+    pendingPartQty: t.jumlah_suku_cadang_tunggu ?? null,
+    pendingPartNote: t.catatan_tunggu_stok ?? null,
     menungguKelengkapan: Boolean(t.menunggu_kelengkapan),
     isVerified: Boolean(t.waktu_verifikasi) || (t.kondisi_suku_cadang !== undefined && t.kondisi_suku_cadang !== 'belum_dicek'),
     rejectionTime: t.waktu_penolakan ?? null,
@@ -203,9 +247,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const upsertReportFromApi = useCallback((tiket: ApiTiket): Report => {
     const mapped = mapTiketToReport(tiket)
     setReports((current) => {
-      const exists = current.some((r) => r.id === mapped.id)
-      if (exists) {
-        return current.map((r) => (r.id === mapped.id ? mapped : r))
+      const existing = current.find((r) => r.id === mapped.id)
+      if (existing) {
+        const merged: Report = {
+          ...mapped,
+          timeline: tiket.riwayat ? mapped.timeline : existing.timeline,
+          kelengkapanList: tiket.kelengkapan ? mapped.kelengkapanList : existing.kelengkapanList,
+          pemakaianList: tiket.pemakaian ? mapped.pemakaianList : existing.pemakaianList,
+          photos: tiket.foto ? mapped.photos : existing.photos,
+          apiPhotos: tiket.foto ? mapped.apiPhotos : existing.apiPhotos,
+        }
+        return current.map((r) => (r.id === mapped.id ? merged : r))
       }
       return [mapped, ...current]
     })
@@ -238,7 +290,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [loadAllTickets, handleApiError])
 
   const fetchReportDetail = useCallback(async (id: string): Promise<Report> => {
-    const tiket = await apiRequest<ApiTiket>(`/tiket/${id}`, 'GET')
+    const res = await apiRequest<ApiTiket | {
+      tiket: ApiTiket
+      riwayat?: ApiRiwayat[]
+      kelengkapan?: ApiKelengkapan[]
+      pemakaian?: ApiPemakaian[]
+      foto?: ApiFoto[]
+    }>(`/tiket/${id}`, 'GET')
+    const tiket: ApiTiket = 'tiket' in res ? {
+      ...res.tiket,
+      riwayat: res.riwayat ?? res.tiket.riwayat,
+      kelengkapan: res.kelengkapan ?? res.tiket.kelengkapan,
+      pemakaian: res.pemakaian ?? res.tiket.pemakaian,
+      foto: res.foto ?? res.tiket.foto,
+    } : res
     return upsertReportFromApi(tiket)
   }, [upsertReportFromApi])
 

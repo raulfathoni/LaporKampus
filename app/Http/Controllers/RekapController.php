@@ -16,11 +16,28 @@ class RekapController extends Controller
         $awal = CarbonImmutable::createFromFormat('!Y-m', $data['bulan'], config('app.timezone'));
         $akhir = $awal->addMonth();
         $tiket = DB::table('tiket')->where('waktu_dibuat', '>=', $awal)->where('waktu_dibuat', '<', $akhir);
-        $fasilitas = (clone $tiket)->join('fasilitas', 'fasilitas.id', '=', 'tiket.id_fasilitas')
-            ->select('fasilitas.id', 'fasilitas.kode', 'fasilitas.nama')
+        $fasilitas = (clone $tiket)
+            ->join('fasilitas', 'fasilitas.id', '=', 'tiket.id_fasilitas')
+            ->join('ruangan', 'ruangan.id', '=', 'fasilitas.id_ruangan')
+            ->select(
+                'fasilitas.id as id_fasilitas',
+                'fasilitas.kode',
+                'fasilitas.nama',
+                'ruangan.gedung',
+                'ruangan.kode as kode_ruangan'
+            )
             ->selectRaw('COUNT(*) AS jumlah')
-            ->groupBy('fasilitas.id', 'fasilitas.kode', 'fasilitas.nama')
-            ->orderByDesc('jumlah')->orderBy('fasilitas.id')->get();
+            ->groupBy(
+                'fasilitas.id',
+                'fasilitas.kode',
+                'fasilitas.nama',
+                'ruangan.gedung',
+                'ruangan.kode'
+            )
+            ->orderByDesc('jumlah')
+            ->orderBy('fasilitas.id')
+            ->get();
+
         $pemakaian = DB::table('pemakaian_suku_cadang as p')
             ->join('suku_cadang as s', 's.id', '=', 'p.id_suku_cadang')
             ->where('p.waktu_pemakaian', '>=', $awal)->where('p.waktu_pemakaian', '<', $akhir)

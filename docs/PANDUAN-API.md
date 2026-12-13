@@ -64,6 +64,8 @@ Semua path di bawah berawalan `/api`. Gunakan ID numerik tiket dari field `id` p
 | POST /tiket/{tiket}/verifikasi | Admin | Tanpa body. 200, objek tiket terbaru |
 | PATCH /tiket/{tiket}/kondisi-suku-cadang | Admin | kondisi_suku_cadang. 200, objek tiket terbaru |
 | POST /tiket/{tiket}/mulai | Admin | Tanpa body. 200, objek tiket terbaru |
+| POST /tiket/{tiket}/menunggu-stok | Admin | Opsional id_suku_cadang, jumlah_dibutuhkan, catatan. 200, objek tiket terbaru |
+| POST /tiket/{tiket}/lanjutkan | Admin | Tanpa body. 200, objek tiket terbaru |
 | POST /tiket/{tiket}/pemakaian | Admin | items, array id_suku_cadang dan jumlah. 201 dengan pemakaian |
 | POST /tiket/{tiket}/selesai | Admin | Tanpa body. 200, objek tiket terbaru |
 | GET /rekap?bulan=2026-12 | Kepala Bagian Umum | Objek bulan, laporan_masuk, status_laporan_masuk, perbaikan_selesai, fasilitas, dan pemakaian_suku_cadang |
@@ -132,6 +134,8 @@ untuk pemilik tiket dan Admin Sarpras.
 |---|---|
 | PATCH /api/tiket/{id}/progres | {"progres":60}, bilangan bulat 0–99 saat tiket dikerjakan |
 | POST /api/tiket/{id}/tolak | {"alasan_penolakan":"Laporan duplikat"}, sebelum verifikasi |
+| POST /api/tiket/{id}/menunggu-stok | {"id_suku_cadang":1,"jumlah_dibutuhkan":2,"catatan":"Menunggu stok"} |
+| POST /api/tiket/{id}/lanjutkan | Tanpa body, melanjutkan pekerjaan dari status menunggu_stok_suku_cadang |
 | POST /api/tiket/{id}/pemakaian | {"items":[{"id_suku_cadang":1,"jumlah":2,"keterangan":"Ganti lampu"}]} |
 | POST /api/tiket/{id}/selesai | {"catatan_penyelesaian":"Lampu sudah diganti","items":[{"id_suku_cadang":1,"jumlah":2}]} |
 

@@ -32,6 +32,8 @@ Route::prefix('api')->group(function () {
             Route::patch('progres', [TiketController::class, 'progres']);
             Route::post('tolak', [TiketController::class, 'tolak']);
             Route::post('mulai', [TiketController::class, 'mulai']);
+            Route::post('menunggu-stok', [TiketController::class, 'menungguStok']);
+            Route::post('lanjutkan', [TiketController::class, 'lanjutkan']);
             Route::post('pemakaian', [TiketController::class, 'pemakaian']);
             Route::post('selesai', [TiketController::class, 'selesai']);
         });

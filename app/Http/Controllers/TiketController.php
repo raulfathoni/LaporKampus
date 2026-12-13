@@ -59,7 +59,12 @@ class TiketController extends Controller
                     'deskripsi' => $data['deskripsi'],
                     'kategori' => $data['kategori'] ?? null,
                     'id_pelapor' => $userId,
-                    'nomor_tiket' => 'LK-'.Str::ulid(),
+                    'nomor_tiket' => 'TEMP-'.Str::ulid(),
+                ]);
+                DB::table('tiket')
+                ->where('id', $id)
+                ->update([
+                    'nomor_tiket' => 'LK-' . str_pad($id, 6, '0', STR_PAD_LEFT),
                 ]);
                 $this->riwayat($id, $userId, null, 'dilaporkan');
                 foreach ($foto as $item) {
@@ -83,7 +88,11 @@ class TiketController extends Controller
 
         return response()->json([
             'tiket' => $data,
-            'riwayat' => DB::table('riwayat_status_tiket')->where('id_tiket', $tiket)->orderBy('id')->get(),
+            'riwayat' => DB::table('riwayat_status_tiket as rs')
+                ->leftJoin('pengguna as adm', 'adm.id', '=', 'rs.diubah_oleh')
+                ->where('rs.id_tiket', $tiket)
+                ->orderBy('rs.id')
+                ->get(['rs.*', 'adm.nama as nama_admin']),
             'kelengkapan' => DB::table('permintaan_kelengkapan_tiket')->where('id_tiket', $tiket)->orderBy('id')->get(),
             'pemakaian' => DB::table('pemakaian_suku_cadang as p')
                 ->join('suku_cadang as s', 's.id', '=', 'p.id_suku_cadang')
@@ -117,9 +126,13 @@ class TiketController extends Controller
             ->join('fasilitas as f', 'f.id', '=', 'tiket.id_fasilitas')
             ->join('ruangan as r', 'r.id', '=', 'f.id_ruangan')
             ->join('pengguna as p', 'p.id', '=', 'tiket.id_pelapor')
+            ->leftJoin('suku_cadang as sc_tunggu', 'sc_tunggu.id', '=', 'tiket.id_suku_cadang_tunggu')
             ->select('tiket.*', 'f.nama as nama_fasilitas', 'r.id as id_ruangan', 'r.gedung',
                 'r.kode as kode_ruangan', 'r.nama as nama_ruangan',
-                'p.nama as nama_pelapor', 'p.surel as surel_pelapor', 'p.peran as peran_pelapor')
+                'p.nama as nama_pelapor', 'p.surel as surel_pelapor', 'p.peran as peran_pelapor',
+                'sc_tunggu.nama as nama_suku_cadang_tunggu',
+                'sc_tunggu.satuan as satuan_suku_cadang_tunggu',
+                'sc_tunggu.stok as stok_suku_cadang_tunggu')
             ->selectRaw('CASE WHEN EXISTS (SELECT 1 FROM permintaan_kelengkapan_tiket k WHERE k.id_tiket = tiket.id AND k.waktu_dijawab IS NULL) THEN 1 ELSE 0 END as menunggu_kelengkapan');
     }
 
@@ -214,6 +227,95 @@ class TiketController extends Controller
         });
     }
 
+    public function menungguStok(Request $request, int $tiket): JsonResponse
+    {
+        $this->admin($request);
+        $data = $request->validate([
+            'id_suku_cadang' => 'nullable|integer|exists:suku_cadang,id',
+            'jumlah_dibutuhkan' => 'nullable|integer|min:1|max:2147483647',
+            'catatan' => 'nullable|string|max:5000',
+        ]);
+
+        return $this->ubah($tiket, function ($row) use ($request, $tiket, $data) {
+            $this->sedangDikerjakan($row);
+            $idSukuCadang = $data['id_suku_cadang'] ?? null;
+            $jumlahDibutuhkan = null;
+            $namaSukuCadang = null;
+            $satuanSukuCadang = null;
+            $stokSaatPenundaan = null;
+            $catatan = isset($data['catatan']) && trim($data['catatan']) !== '' ? trim($data['catatan']) : null;
+
+            if ($idSukuCadang !== null) {
+                $komponen = DB::table('suku_cadang')->where('id', $idSukuCadang)->lockForUpdate()->first();
+                abort_unless($komponen, 404);
+                $jumlahDibutuhkan = (int) ($data['jumlah_dibutuhkan'] ?? 1);
+                abort_if(
+                    $komponen->stok >= $jumlahDibutuhkan,
+                    409,
+                    "Stok {$komponen->nama} masih mencukupi ({$komponen->stok} {$komponen->satuan})."
+                );
+                $namaSukuCadang = $komponen->nama;
+                $satuanSukuCadang = $komponen->satuan;
+                $stokSaatPenundaan = (int) $komponen->stok;
+            }
+
+            $this->riwayat($tiket, $request->user()->id, $row->status, 'menunggu_stok_suku_cadang', [
+                'catatan' => $catatan,
+                'id_suku_cadang' => $idSukuCadang,
+                'nama_suku_cadang' => $namaSukuCadang,
+                'satuan_suku_cadang' => $satuanSukuCadang,
+                'jumlah_dibutuhkan' => $jumlahDibutuhkan,
+                'stok_saat_penundaan' => $stokSaatPenundaan,
+            ]);
+
+            return [
+                'status' => 'menunggu_stok_suku_cadang',
+                'kondisi_suku_cadang' => 'belum_tersedia',
+                'id_suku_cadang_tunggu' => $idSukuCadang,
+                'jumlah_suku_cadang_tunggu' => $jumlahDibutuhkan,
+                'catatan_tunggu_stok' => $catatan,
+            ];
+        });
+    }
+
+    public function lanjutkan(Request $request, int $tiket): JsonResponse
+    {
+        $this->admin($request);
+
+        return $this->ubah($tiket, function ($row) use ($request, $tiket) {
+            abort_unless(
+                $row->waktu_penolakan === null && $row->status === 'menunggu_stok_suku_cadang',
+                409,
+                'Tiket tidak sedang menunggu stok suku cadang.'
+            );
+
+            $catatanLanjut = 'Pekerjaan dilanjutkan kembali.';
+            if ($row->id_suku_cadang_tunggu !== null) {
+                $komponen = DB::table('suku_cadang')->where('id', $row->id_suku_cadang_tunggu)->lockForUpdate()->first();
+                abort_unless($komponen, 404);
+                $jumlahDibutuhkan = (int) ($row->jumlah_suku_cadang_tunggu ?? 1);
+                abort_if(
+                    $komponen->stok < $jumlahDibutuhkan,
+                    409,
+                    "Stok {$komponen->nama} masih belum mencukupi (tersedia {$komponen->stok} {$komponen->satuan}, dibutuhkan {$jumlahDibutuhkan} {$komponen->satuan})."
+                );
+                $catatanLanjut = "Pekerjaan dilanjutkan setelah stok {$komponen->nama} tersedia ({$komponen->stok} {$komponen->satuan}).";
+            }
+
+            $this->riwayat($tiket, $request->user()->id, $row->status, 'dikerjakan', [
+                'catatan' => $catatanLanjut,
+            ]);
+
+            return [
+                'status' => 'dikerjakan',
+                'kondisi_suku_cadang' => 'tersedia',
+                'id_suku_cadang_tunggu' => null,
+                'jumlah_suku_cadang_tunggu' => null,
+                'catatan_tunggu_stok' => null,
+            ];
+        });
+    }
+
     public function pemakaian(Request $request, int $tiket): JsonResponse
     {
         $this->admin($request);
@@ -300,6 +402,7 @@ class TiketController extends Controller
             $komponen = $stok->lockForUpdate()->first();
             abort_unless($komponen, 404);
             $jumlah = (int) $item['jumlah'];
+            abort_if($komponen->stok <= 0, 409, "Stok {$komponen->nama} habis.");
             abort_if($komponen->stok < $jumlah, 409, "Stok {$komponen->nama} tidak cukup.");
             $id = DB::table('pemakaian_suku_cadang')->insertGetId([
                 'id_tiket' => $tiket,
@@ -308,7 +411,11 @@ class TiketController extends Controller
                 'jumlah' => $jumlah,
                 'keterangan' => $item['keterangan'] ?? null,
             ]);
-            $stok->decrement('stok', $jumlah);
+            $affected = DB::table('suku_cadang')
+                ->where('id', $komponen->id)
+                ->where('stok', '>=', $jumlah)
+                ->decrement('stok', $jumlah);
+            abort_unless($affected === 1, 409, "Stok {$komponen->nama} tidak cukup.");
             $hasil[] = ['id' => $id, 'id_suku_cadang' => $komponen->id, 'jumlah' => $jumlah];
         }
 
@@ -321,7 +428,7 @@ class TiketController extends Controller
             $values = $perubahan($this->tiket($id, true));
             DB::table('tiket')->where('id', $id)->update($values);
 
-            return $this->tiket($id);
+            return $this->tampilanTiket()->where('tiket.id', $id)->first();
         }, 3);
         return response()->json($data);
     }
@@ -345,14 +452,14 @@ class TiketController extends Controller
         abort_unless($tiket->waktu_penolakan === null && $tiket->status === 'dilaporkan' && $tiket->waktu_verifikasi !== null, 409, 'Tiket harus sudah diverifikasi dan belum dikerjakan.');
     }
 
-    private function riwayat(int $id, int $aktor, ?string $asal, string $tujuan): void
+    private function riwayat(int $id, int $aktor, ?string $asal, string $tujuan, array $extra = []): void
     {
-        DB::table('riwayat_status_tiket')->insert([
+        DB::table('riwayat_status_tiket')->insert(array_merge([
             'id_tiket' => $id,
             'diubah_oleh' => $aktor,
             'status_sebelumnya' => $asal,
             'status_baru' => $tujuan,
-        ]);
+        ], $extra));
     }
 
     private function pelapor(Request $request): void

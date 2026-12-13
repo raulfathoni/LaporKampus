@@ -1,9 +1,10 @@
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { AlertCircle, ArrowLeft, Eye, EyeOff, LockKeyhole, Search, Upload } from 'lucide-react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { AlertCircle, ArrowLeft, CheckCircle2, Clock, Eye, EyeOff, LockKeyhole, RefreshCw, Search, Upload } from 'lucide-react'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, CartesianGrid } from 'recharts'
 import { AppProvider, useApp } from './contexts/AppContext'
 import { AppLayout } from './components/layout/AppLayout'
+import { ProfilePage } from './components/common/ProfilePage'
 import { StatusBadge } from './components/common/StatusBadge'
 import { statusConfig } from './config/statusConfig'
 import {
@@ -51,7 +52,15 @@ function Login() {
 
   return (
     <div className="login-page">
-      <div className="login-brand-panel"><img className="login-logo" src="/assets/logo-stacked-transparent.png" alt="LaporKampus" /></div>
+      <div className="login-brand-panel">
+        <div className="login-brand-content">
+          <img className="login-logo" src="/assets/logo-stacked-transparent.png" alt="LaporKampus" />
+          <h2 className="login-brand-title">Lapor, Pantau, dan Tuntaskan.</h2>
+          <p className="login-brand-desc">
+            Sampaikan laporan kerusakan fasilitas kampus dengan mudah dan pantau proses perbaikannya secara transparan.
+          </p>
+        </div>
+      </div>
       <div className="login-form-panel">
         <form className="login-card" onSubmit={submit}>
           <h1>Selamat Datang di LaporKampus!</h1>
@@ -82,7 +91,8 @@ function PageHeader({ title, subtitle, action }: { title: string; subtitle?: str
 }
 
 function StatsGrid({ items, className = '' }: { items: { label: string; value: number; status?: ReportStatus }[]; className?: string }) {
-  return <div className={`stats-grid ${items.length === 5 ? 'stats-five' : ''} ${className}`}>{items.map((item) => <div className="stat-card" key={item.label} style={item.status ? { borderTopColor: statusConfig[item.status].chartColor } : undefined}><span>{item.label}</span><strong>{item.value}</strong></div>)}</div>
+  const countClass = items.length === 6 ? 'stats-six' : items.length === 5 ? 'stats-five' : ''
+  return <div className={`stats-grid ${countClass} ${className}`}>{items.map((item) => <div className="stat-card" key={item.label} style={item.status ? { borderTopColor: statusConfig[item.status].chartColor } : undefined}><span>{item.label}</span><strong>{item.value}</strong></div>)}</div>
 }
 
 function ReportTable({ reports, detailBase, showReporter = false }: { reports: Report[]; detailBase: string; showReporter?: boolean }) {
@@ -312,12 +322,26 @@ function PelaporHistory() {
   return <><PageHeader title="Riwayat Laporan" subtitle="Daftar seluruh laporan kerusakan yang Anda kirim." /><ReportTable reports={mine} detailBase="/pelapor/detail" /></>
 }
 
+function formatDateTime(raw?: string | null): string {
+  if (!raw || raw === '-') return '-'
+  const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T')
+  const parsed = new Date(normalized)
+  if (Number.isNaN(parsed.getTime())) return raw
+  return parsed.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
   const { id } = useParams()
   const navigate = useNavigate()
   const { reports, fetchReportDetail, upsertReportFromApi, handleApiError, showToast } = useApp()
   const report = reports.find((r) => r.id === id)
-  const [loadingDetail, setLoadingDetail] = useState(false)
+  const [loadingDetail, setLoadingDetail] = useState(true)
   const [actionBusy, setActionBusy] = useState(false)
   const [requestedInfo, setRequestedInfo] = useState('')
   const [rejectReason, setRejectReason] = useState('')
@@ -328,9 +352,11 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
   const [selectedPartId, setSelectedPartId] = useState('')
   const [sparePartQuantity, setSparePartQuantity] = useState('1')
   const [sparePartDescription, setSparePartDescription] = useState('')
+  const [confirmWaitStock, setConfirmWaitStock] = useState(false)
+  const [waitStockNote, setWaitStockNote] = useState('')
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
 
-  const reloadDetail = useCallback(async () => {
+  const reloadDetail = async () => {
     if (!id) return
     setLoadingDetail(true)
     try {
@@ -341,9 +367,9 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
     } finally {
       setLoadingDetail(false)
     }
-  }, [id, fetchReportDetail, handleApiError])
+  }
 
-  const loadSukuCadang = useCallback(async () => {
+  const loadSukuCadang = async () => {
     if (!canAdmin) return
     try {
       const data = await apiRequest<ApiSukuCadang[]>('/suku-cadang', 'GET')
@@ -351,7 +377,7 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
     } catch {
       // Non-fatal if suku cadang list isn't accessible
     }
-  }, [canAdmin])
+  }
 
   useEffect(() => {
     if (!id) return
@@ -364,6 +390,9 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
       })
       .catch((err) => {
         if (!cancelled) handleApiError(err, 'Gagal memuat detail laporan.')
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDetail(false)
       })
     if (canAdmin) {
       apiRequest<ApiSukuCadang[]>('/suku-cadang', 'GET')
@@ -382,6 +411,26 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
   if (!report && loadingDetail) return <div className="card empty-state">Memuat detail laporan...</div>
   if (!report) return <div className="card empty-state">Laporan tidak ditemukan.</div>
 
+  const selectedPart = sukuCadangList.find((part) => String(part.id) === selectedPartId)
+  const requestedQty = Number(sparePartQuantity)
+  const isValidQty = Number.isInteger(requestedQty) && requestedQty >= 1
+  const isOutOfStock = Boolean(selectedPart && selectedPart.stok <= 0)
+  const isInsufficientStock = Boolean(
+    selectedPart && (selectedPart.stok <= 0 || (isValidQty && selectedPart.stok < requestedQty)),
+  )
+  const canRecordPartUsage = Boolean(selectedPart && isValidQty && !isInsufficientStock && !actionBusy)
+
+  const livePendingPart = report.pendingPartId != null
+    ? sukuCadangList.find((part) => part.id === report.pendingPartId)
+    : undefined
+  const livePendingStock = livePendingPart?.stok ?? report.pendingPartStock ?? 0
+  const pendingNeededQty = report.pendingPartQty ?? 1
+  const canResumeFromWaitStock = report.pendingPartId != null
+    ? livePendingStock >= pendingNeededQty
+    : true
+  const latestWaitStockHistory = [...report.timeline]
+    .reverse()
+    .find((item) => item.status === 'Menunggu Stok Suku Cadang')
   const openBack = () => navigate(-1)
   const latestPendingKelengkapan = report.kelengkapanList?.find((k) => !k.jawaban)
   const canStartWork = Boolean(
@@ -465,13 +514,18 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
   })
 
   const recordSparePartUsage = () => runAction(async () => {
-    const partId = Number(selectedPartId)
-    const qty = Number(sparePartQuantity)
-    if (!partId || !qty || qty < 1) return showToast('Pilih suku cadang dan jumlah yang valid.')
+    if (!selectedPart || !isValidQty) return showToast('Pilih suku cadang dan jumlah yang valid.')
+    if (isInsufficientStock) {
+      return showToast(
+        isOutOfStock
+          ? `Stok ${selectedPart.nama} habis.`
+          : `Stok ${selectedPart.nama} tidak mencukupi (tersedia ${selectedPart.stok} ${selectedPart.satuan}).`,
+      )
+    }
     await apiRequest(`/tiket/${report.id}/pemakaian`, 'POST', {
       items: [{
-        id_suku_cadang: partId,
-        jumlah: qty,
+        id_suku_cadang: selectedPart.id,
+        jumlah: requestedQty,
         ...(sparePartDescription.trim() ? { keterangan: sparePartDescription.trim() } : {}),
       }],
     })
@@ -482,17 +536,54 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
     showToast('Pemakaian suku cadang berhasil dicatat')
   })
 
+  const confirmWaitingForStock = () => runAction(async () => {
+    const payload: Record<string, unknown> = {}
+    if (selectedPart && isInsufficientStock) {
+      payload.id_suku_cadang = selectedPart.id
+      payload.jumlah_dibutuhkan = isValidQty ? requestedQty : 1
+    }
+    if (waitStockNote.trim()) {
+      payload.catatan = waitStockNote.trim()
+    }
+    const updated = await apiRequest<ApiTiket>(`/tiket/${report.id}/menunggu-stok`, 'POST', payload)
+    upsertReportFromApi(updated)
+    setConfirmWaitStock(false)
+    setWaitStockNote('')
+    await Promise.all([reloadDetail(), loadSukuCadang()])
+    showToast('Status pekerjaan diubah menjadi Menunggu Stok Suku Cadang')
+  })
+
+  const resumeWork = () => runAction(async () => {
+    const updated = await apiRequest<ApiTiket>(`/tiket/${report.id}/lanjutkan`, 'POST')
+    upsertReportFromApi(updated)
+    await Promise.all([reloadDetail(), loadSukuCadang()])
+    showToast('Pekerjaan dilanjutkan kembali')
+  })
+
+  const refreshStockAndDetail = () => runAction(async () => {
+    await Promise.all([reloadDetail(), loadSukuCadang()])
+    showToast('Data stok suku cadang diperbarui')
+  })
+
   const finishWork = () => runAction(async () => {
     if (!completionNote.trim()) return showToast('Tuliskan hasil perbaikan terlebih dahulu.')
+    if (selectedPart) {
+      if (!isValidQty) return showToast('Masukkan jumlah pemakaian suku cadang yang valid.')
+      if (isInsufficientStock) {
+        return showToast(
+          isOutOfStock
+            ? `Stok ${selectedPart.nama} habis. Kosongkan pilihan suku cadang atau tunda pekerjaan.`
+            : `Stok ${selectedPart.nama} tidak mencukupi (tersedia ${selectedPart.stok} ${selectedPart.satuan}).`,
+        )
+      }
+    }
     const body: Record<string, unknown> = {
       catatan_penyelesaian: completionNote.trim(),
     }
-    const partId = Number(selectedPartId)
-    const qty = Number(sparePartQuantity)
-    if (partId && qty > 0) {
+    if (selectedPart && isValidQty) {
       body.items = [{
-        id_suku_cadang: partId,
-        jumlah: qty,
+        id_suku_cadang: selectedPart.id,
+        jumlah: requestedQty,
         ...(sparePartDescription.trim() ? { keterangan: sparePartDescription.trim() } : {}),
       }]
     }
@@ -616,7 +707,7 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
                 <label>Progres pekerjaan ({progress}%)
                   <input type="range" min="0" max="99" value={progress} onChange={(e) => setProgress(Number(e.target.value))} />
                 </label>
-                <button className="button secondary" disabled={actionBusy} onClick={saveProgress}>Simpan Progres</button>
+                <button type="button" className="button secondary" disabled={actionBusy} onClick={saveProgress}>Simpan Progres</button>
 
                 <div className="form-grid" style={{ marginTop: 16 }}>
                   <label>Suku Cadang
@@ -633,17 +724,136 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
                     <input type="number" min="1" value={sparePartQuantity} onChange={(e) => setSparePartQuantity(e.target.value)} />
                   </label>
                 </div>
+
+                {selectedPart && (
+                  <div
+                    className={`stock-indicator ${
+                      isOutOfStock || (isValidQty && isInsufficientStock)
+                        ? 'danger'
+                        : !isValidQty
+                          ? 'warning'
+                          : 'ok'
+                    }`}
+                    role="status"
+                  >
+                    {isOutOfStock ? (
+                      <>
+                        <AlertCircle size={16} />
+                        <span>
+                          Stok habis: <strong>{selectedPart.nama}</strong> saat ini memiliki stok 0 {selectedPart.satuan}. Silakan tunda pekerjaan ke status Menunggu Stok Suku Cadang.
+                        </span>
+                      </>
+                    ) : !isValidQty ? (
+                      <>
+                        <AlertCircle size={16} />
+                        <span>Masukkan jumlah pemakaian yang valid (minimal 1 {selectedPart.satuan}).</span>
+                      </>
+                    ) : isInsufficientStock ? (
+                      <>
+                        <AlertCircle size={16} />
+                        <span>
+                          Stok tidak mencukupi: <strong>{selectedPart.nama}</strong> tersedia {selectedPart.stok} {selectedPart.satuan}, dibutuhkan {requestedQty} {selectedPart.satuan}.
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={16} />
+                        <span>
+                          Stok tersedia: <strong>{selectedPart.nama}</strong> memiliki {selectedPart.stok} {selectedPart.satuan} (mencukupi untuk pemakaian {requestedQty} {selectedPart.satuan}).
+                        </span>
+                      </>
+                    )}
+                  </div>
+                )}
+
                 <label className="full-label">Keterangan Penggunaan
                   <textarea value={sparePartDescription} onChange={(e) => setSparePartDescription(e.target.value)} rows={2} placeholder="Contoh: Digunakan untuk mengganti lampu koridor..." />
                 </label>
-                <button type="button" className="button secondary" disabled={!selectedPartId || actionBusy} onClick={recordSparePartUsage} style={{ marginBottom: 16 }}>
-                  Catat Pemakaian Suku Cadang
-                </button>
+
+                <div className="work-actions-row">
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={!canRecordPartUsage}
+                    onClick={recordSparePartUsage}
+                  >
+                    Catat Pemakaian Suku Cadang
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={actionBusy}
+                    onClick={() => setConfirmWaitStock(true)}
+                  >
+                    <Clock size={15} />
+                    Menunggu Stok Suku Cadang
+                  </button>
+                </div>
 
                 <label className="full-label">Hasil Perbaikan
                   <textarea value={completionNote} onChange={(e) => setCompletionNote(e.target.value)} rows={4} placeholder="Tuliskan hasil perbaikan..." />
                 </label>
-                <button className="button primary" disabled={actionBusy} onClick={finishWork}>Tandai Pekerjaan Selesai</button>
+                <button type="button" className="button primary" disabled={actionBusy} onClick={finishWork}>Tandai Pekerjaan Selesai</button>
+              </div>
+            )}
+
+            {report.status === 'Menunggu Stok Suku Cadang' && (
+              <div className="wait-stock-panel">
+                <h3>Menunggu Stok Suku Cadang</h3>
+                <div className="wait-stock-box">
+                  <p>
+                    Pekerjaan perbaikan sedang ditunda sementara karena stok suku cadang belum tersedia atau belum mencukupi.
+                  </p>
+                  {report.pendingPartId != null && (
+                    <div className={`stock-indicator ${canResumeFromWaitStock ? 'ok' : 'danger'}`}>
+                      {canResumeFromWaitStock ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+                      <span>
+                        <strong>{report.pendingPartName || `Suku Cadang #${report.pendingPartId}`}</strong>
+                        {' — '}
+                        Kebutuhan {pendingNeededQty} {report.pendingPartUnit || 'unit'}, stok saat penundaan:{' '}
+                        {latestWaitStockHistory?.stockAtPause ?? report.pendingPartStock ?? 0} {report.pendingPartUnit || 'unit'},
+                        {' '}stok saat ini: {livePendingStock} {report.pendingPartUnit || 'unit'}.
+                        {canResumeFromWaitStock
+                          ? ' Stok telah mencukupi dan pekerjaan dapat dilanjutkan.'
+                          : ' Stok belum mencukupi untuk melanjutkan pekerjaan.'}
+                      </span>
+                    </div>
+                  )}
+                  {(report.pendingPartNote || latestWaitStockHistory?.note) && (
+                    <p className="help-text">
+                      <strong>Catatan Admin:</strong> {report.pendingPartNote || latestWaitStockHistory?.note}
+                    </p>
+                  )}
+                  <div className="wait-stock-meta">
+                    {latestWaitStockHistory?.adminName && (
+                      <span>Dicatat oleh: <strong>{latestWaitStockHistory.adminName}</strong></span>
+                    )}
+                    {latestWaitStockHistory?.date && (
+                      <span>Waktu perubahan: <strong>{formatDateTime(latestWaitStockHistory.date)}</strong></span>
+                    )}
+                    <span>Progres terakhir: <strong>{report.workProgress ?? 0}%</strong></span>
+                  </div>
+                </div>
+
+                <div className="work-actions-row">
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={!canResumeFromWaitStock || actionBusy}
+                    onClick={resumeWork}
+                  >
+                    Lanjutkan Pekerjaan
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={actionBusy}
+                    onClick={refreshStockAndDetail}
+                  >
+                    <RefreshCw size={15} />
+                    Periksa Ulang Stok
+                  </button>
+                </div>
               </div>
             )}
           </section>
@@ -655,11 +865,56 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
             <ul>
               {report.pemakaianList.map((item, idx) => (
                 <li key={item.id ?? idx}>
-                  {item.nama || `Suku Cadang #${item.id_suku_cadang}`}: {item.jumlah} {item.satuan || ''}
+                  {item.nama_suku_cadang || item.nama || `Suku Cadang #${item.id_suku_cadang}`}: {item.jumlah} {item.satuan || ''}
                   {item.keterangan ? ` (${item.keterangan})` : ''}
                 </li>
               ))}
             </ul>
+          </section>
+        )}
+
+        {report.timeline.length > 0 && (
+          <section className="card detail-card">
+            <h2>Riwayat Status Pekerjaan</h2>
+            <div className="status-history-list">
+              {report.timeline.map((item, index) => (
+                <article className="status-history-item" key={item.id ?? `${item.title}-${index}`}>
+                  <div className="status-history-head">
+                    <StatusBadge status={item.status} />
+                    <small>{formatDateTime(item.date)}</small>
+                  </div>
+                  {item.partName && (
+                    <dl className="status-history-meta">
+                      <div>
+                        <dt>Suku Cadang</dt>
+                        <dd>{item.partName}</dd>
+                      </div>
+                      <div>
+                        <dt>Jumlah Kebutuhan</dt>
+                        <dd>{item.neededQty ?? 1} {item.partUnit || 'unit'}</dd>
+                      </div>
+                      <div>
+                        <dt>Stok Saat Penundaan</dt>
+                        <dd>{item.stockAtPause ?? 0} {item.partUnit || 'unit'}</dd>
+                      </div>
+                    </dl>
+                  )}
+                  {item.note && (
+                    <p className="status-history-note">
+                      <strong>Catatan Admin:</strong> {item.note}
+                    </p>
+                  )}
+                  {!item.note && item.description && item.description !== '-' && (
+                    <p className="status-history-note">{item.description}</p>
+                  )}
+                  {item.adminName && (
+                    <div className="status-history-actor">
+                      Dicatat oleh: <strong>{item.adminName}</strong>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
           </section>
         )}
 
@@ -673,9 +928,92 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
       </div>
       <aside className="detail-side">
         <section className="card detail-card"><h2>Informasi Pelapor</h2><dl><div><dt>Nama</dt><dd>{report.reporterName}</dd></div><div><dt>Jenis Pelapor</dt><dd>{report.reporterType}</dd></div><div><dt>Email</dt><dd>{report.reporterEmail}</dd></div></dl></section>
-        <section className="card detail-card"><h2>Timeline Perkembangan</h2><div className="timeline">{report.timeline.map((item, index) => <div className="timeline-item" key={`${item.title}-${index}`}><span style={{ background: statusConfig[item.status].chartColor }} /><div><strong>{item.title}</strong><p>{item.description}</p><small>{item.date}</small></div></div>)}</div></section>
+        <section className="card detail-card">
+          <h2>Timeline Perkembangan</h2>
+          <div className="timeline">
+            {report.timeline.map((item, index) => (
+              <div className="timeline-item" key={item.id ?? `${item.title}-${index}`}>
+                <span style={{ background: statusConfig[item.status].chartColor }} />
+                <div>
+                  <strong>{item.title}</strong>
+                  <p>{item.description}</p>
+                  {item.partName && (
+                    <div className="timeline-meta">
+                      <span>
+                        Suku cadang: <strong>{item.partName}</strong> ({item.neededQty ?? 1} {item.partUnit || 'unit'} dibutuhkan, stok saat penundaan: {item.stockAtPause ?? 0} {item.partUnit || 'unit'})
+                      </span>
+                    </div>
+                  )}
+                  {item.note && item.note !== item.description && (
+                    <div className="timeline-meta">
+                      <span>Catatan admin: {item.note}</span>
+                    </div>
+                  )}
+                  {item.adminName && (
+                    <div className="timeline-meta">
+                      <span>Admin: <strong>{item.adminName}</strong></span>
+                    </div>
+                  )}
+                  <small>{formatDateTime(item.date)}</small>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       </aside>
     </div>
+    {confirmWaitStock && (
+      <div
+        className="lightbox profile-modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Konfirmasi status Menunggu Stok Suku Cadang"
+        onClick={() => !actionBusy && setConfirmWaitStock(false)}
+      >
+        <div className="profile-modal" onClick={(event) => event.stopPropagation()}>
+          <div className="modal-header">
+            <h2>Konfirmasi Perubahan Status</h2>
+            <button type="button" disabled={actionBusy} onClick={() => setConfirmWaitStock(false)} aria-label="Tutup">×</button>
+          </div>
+          <p className="modal-message">
+            Apakah Anda yakin ingin mengubah status pekerjaan menjadi <strong>Menunggu Stok Suku Cadang</strong>?
+          </p>
+          {selectedPart && isInsufficientStock && (
+            <div className="stock-indicator danger">
+              <AlertCircle size={16} />
+              <span>
+                Peringatan: Stok <strong>{selectedPart.nama}</strong> tidak mencukupi. Jumlah yang dibutuhkan {isValidQty ? requestedQty : 1} {selectedPart.satuan}, stok tersedia {selectedPart.stok} {selectedPart.satuan}.
+              </span>
+            </div>
+          )}
+          {selectedPart && !isInsufficientStock && (
+            <div className="stock-indicator warning">
+              <AlertCircle size={16} />
+              <span>
+                Suku cadang dipilih: <strong>{selectedPart.nama}</strong> (kebutuhan {isValidQty ? requestedQty : 1} {selectedPart.satuan}, stok tersedia {selectedPart.stok} {selectedPart.satuan}).
+              </span>
+            </div>
+          )}
+          <label>
+            Catatan Penundaan (Opsional)
+            <textarea
+              rows={3}
+              value={waitStockNote}
+              onChange={(event) => setWaitStockNote(event.target.value)}
+              placeholder="Contoh: Menunggu pengadaan lampu proyektor dari gudang pusat"
+            />
+          </label>
+          <div className="modal-actions">
+            <button type="button" className="button secondary" disabled={actionBusy} onClick={() => setConfirmWaitStock(false)}>
+              Batal
+            </button>
+            <button type="button" className="button primary" disabled={actionBusy} onClick={confirmWaitingForStock}>
+              Ya, Ubah Status
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
     {lightboxUrl && <div className="lightbox" role="dialog" aria-modal="true" aria-label="Preview foto bukti kerusakan" onClick={() => setLightboxUrl(null)}><button type="button" className="lightbox-close" onClick={() => setLightboxUrl(null)} aria-label="Tutup preview">×</button><img src={lightboxUrl} alt="Foto bukti kerusakan ukuran besar" onClick={(event) => event.stopPropagation()} /></div>}
   </>
 }
@@ -685,10 +1023,10 @@ function AdminDashboard() {
   const chartData = Object.entries(statusConfig).map(([status, config]) => ({ name: status, value: reports.filter((r) => r.status === status).length, fill: config.chartColor }))
   return <>
     <PageHeader title="Dashboard Admin Sarpras" subtitle="Ringkasan laporan dan pekerjaan perbaikan." />
-    <StatsGrid items={[{ label: 'Total Laporan', value: reports.length }, { label: 'Menunggu Verifikasi', value: reports.filter((r) => r.status === 'Menunggu Verifikasi').length, status: 'Menunggu Verifikasi' }, { label: 'Ditunda', value: reports.filter((r) => r.status === 'Ditunda / Menunggu Suku Cadang').length, status: 'Ditunda / Menunggu Suku Cadang' }, { label: 'Dikerjakan', value: reports.filter((r) => r.status === 'Dikerjakan').length, status: 'Dikerjakan' }, { label: 'Selesai', value: reports.filter((r) => r.status === 'Selesai').length, status: 'Selesai' }]} />
+    <StatsGrid items={[{ label: 'Total Laporan', value: reports.length }, { label: 'Menunggu Verifikasi', value: reports.filter((r) => r.status === 'Menunggu Verifikasi').length, status: 'Menunggu Verifikasi' }, { label: 'Ditunda', value: reports.filter((r) => r.status === 'Ditunda / Menunggu Suku Cadang').length, status: 'Ditunda / Menunggu Suku Cadang' }, { label: 'Menunggu Stok', value: reports.filter((r) => r.status === 'Menunggu Stok Suku Cadang').length, status: 'Menunggu Stok Suku Cadang' }, { label: 'Dikerjakan', value: reports.filter((r) => r.status === 'Dikerjakan').length, status: 'Dikerjakan' }, { label: 'Selesai', value: reports.filter((r) => r.status === 'Selesai').length, status: 'Selesai' }]} />
     <div className="dashboard-grid">
       <section className="card chart-card"><h2>Statistik Status Laporan</h2><div className="chart-box"><ResponsiveContainer width="100%" height={240}><BarChart data={chartData} margin={{ left: -20 }}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="name" tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" radius={[6, 6, 0, 0]}>{chartData.map((entry) => <Cell key={entry.name} fill={entry.fill} />)}</Bar></BarChart></ResponsiveContainer></div></section>
-      <section className="card work-card"><h2>Pekerjaan Perbaikan</h2>{reports.filter((r) => r.status === 'Dikerjakan').map((r) => <div className="work-item" key={r.id}><div><strong>{r.facilityName}</strong><span>{r.location}</span></div><StatusBadge status={r.status} /></div>)}{!reports.some((r) => r.status === 'Dikerjakan') && <div className="empty-cell">Tidak ada pekerjaan aktif.</div>}</section>
+      <section className="card work-card"><h2>Pekerjaan Perbaikan</h2>{reports.filter((r) => r.status === 'Dikerjakan' || r.status === 'Menunggu Stok Suku Cadang').map((r) => <div className="work-item" key={r.id}><div><strong>{r.facilityName}</strong><span>{r.location}</span></div><StatusBadge status={r.status} /></div>)}{!reports.some((r) => r.status === 'Dikerjakan' || r.status === 'Menunggu Stok Suku Cadang') && <div className="empty-cell">Tidak ada pekerjaan aktif.</div>}</section>
     </div>
     <PageHeader title="Laporan Terbaru" />
     <ReportTable reports={[...reports].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5)} detailBase="/admin/detail" showReporter />
@@ -702,7 +1040,7 @@ function AdminReports() {
 
 function AdminWork() {
   const { reports } = useApp()
-  const work = reports.filter((r) => r.status === 'Dikerjakan' || r.status === 'Selesai')
+  const work = reports.filter((r) => r.status === 'Dikerjakan' || r.status === 'Menunggu Stok Suku Cadang' || r.status === 'Selesai')
   return <><PageHeader title="Pengelolaan Perbaikan" subtitle="Pantau pekerjaan perbaikan yang aktif dan telah selesai." /><ReportTable reports={work} detailBase="/admin/detail" showReporter /></>
 }
 
@@ -806,7 +1144,7 @@ function RecapDamage() {
             <tbody>
               {fasilitasList.map((f, idx) => (
                 <tr key={f.id_fasilitas ?? idx}>
-                  <td>{f.nama_fasilitas || '-'}</td>
+                  <td>{f.nama || '-'}</td>
                   <td>{[f.gedung, f.kode_ruangan].filter(Boolean).join(' - ') || '-'}</td>
                   <td><strong>{f.jumlah ?? f.total ?? 0}</strong></td>
                 </tr>
@@ -867,79 +1205,6 @@ function RecapRepair() {
         </table>
       </div>
     </section>
-  </>
-}
-
-function ProfilePage() {
-  const { user, updateProfileName, changePassword, handleApiError, showToast } = useApp()
-  const [editName, setEditName] = useState(false)
-  const [name, setName] = useState(user?.name || '')
-  const [passwordForm, setPasswordForm] = useState(false)
-  const [oldPassword, setOldPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [profileError, setProfileError] = useState('')
-  const [saving, setSaving] = useState(false)
-
-  const saveName = async () => {
-    if (!name.trim()) {
-      setProfileError('Nama lengkap tidak boleh kosong.')
-      return
-    }
-    setSaving(true)
-    try {
-      await updateProfileName(name)
-      setProfileError('')
-      setEditName(false)
-      showToast('Nama profil berhasil diperbarui.')
-    } catch (err) {
-      setProfileError(handleApiError(err, 'Gagal memperbarui nama profil.'))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const savePassword = async () => {
-    if (!oldPassword || !newPassword || !confirmPassword) {
-      setProfileError('Semua field password wajib diisi.')
-      return
-    }
-    if (newPassword !== confirmPassword) {
-      setProfileError('Konfirmasi password baru tidak sama.')
-      return
-    }
-    setSaving(true)
-    try {
-      await changePassword(oldPassword, newPassword)
-      setProfileError('')
-      setPasswordForm(false)
-      setOldPassword('')
-      setNewPassword('')
-      setConfirmPassword('')
-      showToast('Password berhasil diperbarui.')
-    } catch (err) {
-      setProfileError(handleApiError(err, 'Gagal memperbarui password.'))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return <>
-    <PageHeader title="Profil Pengguna" subtitle="Informasi akun yang sedang digunakan." />
-    <section className="profile-layout">
-      <div className="card profile-identity">
-        <div className="avatar profile-avatar">{user?.name.charAt(0) ?? 'U'}</div>
-        <h2>{user?.name}</h2>
-        <span>{user?.role === 'pelapor' ? `Pelapor - ${user.reporterType}` : user?.role === 'admin' ? 'Admin Sarpras' : 'Kepala Bagian Umum'}</span>
-        <div className="active-status">Aktif</div>
-      </div>
-      <div className="profile-content">
-        <section className="card profile-info-card"><h2>Informasi Akun</h2><dl><div><dt>Nama Lengkap</dt><dd>{user?.name}</dd></div><div><dt>Email</dt><dd>{user?.email}</dd></div><div><dt>Jenis Akun</dt><dd>{user?.role === 'pelapor' ? `Pelapor - ${user.reporterType}` : user?.role === 'admin' ? 'Admin Sarpras' : 'Kepala Bagian Umum'}</dd></div><div><dt>Role</dt><dd>{user?.role === 'pelapor' ? 'Pelapor' : user?.role === 'admin' ? 'Admin Sarpras' : 'Kepala Bagian Umum'}</dd></div></dl><div className="profile-actions"><button className="button primary" onClick={() => { setName(user?.name || ''); setProfileError(''); setEditName(true) }}>Edit Profil</button><button className="button secondary" onClick={() => { setProfileError(''); setPasswordForm(true) }}>Ubah Password</button></div></section>
-        {profileError && <div className="form-error"><AlertCircle size={16} />{profileError}</div>}
-      </div>
-    </section>
-    {editName && <div className="lightbox profile-modal-backdrop" role="dialog" aria-modal="true" aria-label="Edit profil" onClick={() => setEditName(false)}><div className="profile-modal" onClick={(event) => event.stopPropagation()}><div className="modal-header"><h2>Edit Profil</h2><button type="button" onClick={() => setEditName(false)}>×</button></div><label>Nama Lengkap<input value={name} onChange={(event) => setName(event.target.value)} /></label><div className="modal-actions"><button className="button secondary" onClick={() => setEditName(false)}>Batal</button><button className="button primary" disabled={saving} onClick={saveName}>Simpan</button></div></div></div>}
-    {passwordForm && <div className="lightbox profile-modal-backdrop" role="dialog" aria-modal="true" aria-label="Ubah password" onClick={() => setPasswordForm(false)}><div className="profile-modal" onClick={(event) => event.stopPropagation()}><div className="modal-header"><h2>Ubah Password</h2><button type="button" onClick={() => setPasswordForm(false)}>×</button></div><label>Password Lama<input type="password" value={oldPassword} onChange={(event) => setOldPassword(event.target.value)} /></label><label>Password Baru<input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label><label>Konfirmasi Password Baru<input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label><div className="modal-actions"><button className="button secondary" onClick={() => setPasswordForm(false)}>Batal</button><button className="button primary" disabled={saving} onClick={savePassword}>Simpan Password</button></div></div></div>}
   </>
 }
 
