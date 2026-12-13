@@ -13,3 +13,4 @@ Aplikasi pelaporan kerusakan fasilitas kampus dengan frontend React, backend Lar
 
 Lihat [panduan API](backend/docs/PANDUAN-API.md) dan [koleksi Postman](backend/docs/LaporKampus.postman_collection.json) untuk pengujian.
 
+Saat Laravel berjalan, buka [Swagger UI](http://127.0.0.1:8000/docs) untuk membaca dan mencoba endpoint. Spesifikasi OpenAPI tersedia di /docs/openapi.json. Gunakan operasi Masuk ke akun untuk memulai sesi pengujian. Swagger UI mengelola token CSRF untuk request POST dan PATCH di browser.

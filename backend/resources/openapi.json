@@ -1,0 +1,2242 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "API LaporKampus",
+    "version": "1.0.0",
+    "description": "Dokumentasi API pelaporan kerusakan fasilitas kampus.\n\nUntuk mencoba endpoint, jalankan **Autentikasi → Masuk ke akun** melalui **Try it out**. Swagger UI mengirim cookie sesi Laravel dari browser dan mengisi token `X-CSRF-TOKEN` untuk POST dan PATCH. Jalankan **Akhiri sesi** sebelum berganti akun. Gunakan akun dan data uji karena aksi tulis mengubah data pada database yang aktif."
+  },
+  "servers": [
+    {
+      "url": "/api",
+      "description": "API Laravel di alamat yang sama dengan dokumentasi"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Autentikasi",
+      "description": "Autentikasi dan pengelolaan sesi Laravel."
+    },
+    {
+      "name": "Data Master",
+      "description": "Daftar ruangan, fasilitas, dan stok."
+    },
+    {
+      "name": "Tiket",
+      "description": "Pembuatan laporan, detail, foto, dan jawaban kelengkapan."
+    },
+    {
+      "name": "Tindakan Admin Sarpras",
+      "description": "Validasi, pengerjaan, dan penyelesaian laporan."
+    },
+    {
+      "name": "Rekap",
+      "description": "Rekap bulanan untuk Kepala Bagian Umum."
+    }
+  ],
+  "paths": {
+    "/auth/csrf": {
+      "get": {
+        "security": [],
+        "operationId": "ambilCsrf",
+        "tags": [
+          "Autentikasi"
+        ],
+        "summary": "Ambil token CSRF",
+        "description": "Memulai atau memulihkan sesi Laravel. Browser menyimpan cookie sesi secara otomatis.",
+        "responses": {
+          "200": {
+            "description": "Token CSRF untuk sesi aktif.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "token"
+                  ],
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "security": [],
+        "operationId": "login",
+        "tags": [
+          "Autentikasi"
+        ],
+        "summary": "Masuk ke akun",
+        "description": "Gunakan surel dan kata sandi akun demo. Swagger UI mengambil token CSRF secara otomatis jika belum tersedia.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "surel",
+                  "password"
+                ],
+                "properties": {
+                  "surel": {
+                    "type": "string",
+                    "maxLength": 191,
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "format": "password"
+                  }
+                }
+              },
+              "example": {
+                "surel": "mahasiswa@laporkampus.ac.id",
+                "password": "<kata-sandi-akun>"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Profil pengguna dan token CSRF untuk request berikutnya.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profil"
+                }
+              }
+            }
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "operationId": "profil",
+        "tags": [
+          "Autentikasi"
+        ],
+        "summary": "Lihat profil akun aktif",
+        "description": "Memeriksa akun yang sedang login melalui cookie sesi.",
+        "responses": {
+          "200": {
+            "description": "Profil pengguna dan token CSRF untuk request berikutnya.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profil"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          }
+        }
+      }
+    },
+    "/auth/profil": {
+      "patch": {
+        "operationId": "ubahProfil",
+        "tags": [
+          "Autentikasi"
+        ],
+        "summary": "Ubah nama pengguna",
+        "description": "Memperbarui nama yang tampil pada akun aktif.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nama"
+                ],
+                "properties": {
+                  "nama": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              },
+              "example": {
+                "nama": "Mahasiswa Demo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Profil pengguna dan token CSRF untuk request berikutnya.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profil"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    },
+    "/auth/password": {
+      "patch": {
+        "operationId": "ubahPassword",
+        "tags": [
+          "Autentikasi"
+        ],
+        "summary": "Ubah kata sandi",
+        "description": "Kata sandi baru minimal 8 karakter dengan huruf besar, huruf kecil, angka, dan simbol. Laravel meregenerasi sesi setelah perubahan.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "password_lama",
+                  "password_baru"
+                ],
+                "properties": {
+                  "password_lama": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "format": "password"
+                  },
+                  "password_baru": {
+                    "type": "string",
+                    "maxLength": 72,
+                    "format": "password",
+                    "minLength": 8
+                  }
+                }
+              },
+              "example": {
+                "password_lama": "<kata-sandi-lama>",
+                "password_baru": "<kata-sandi-baru>"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Profil pengguna dan token CSRF untuk request berikutnya.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profil"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "tags": [
+          "Autentikasi"
+        ],
+        "summary": "Akhiri sesi",
+        "description": "Mengeluarkan akun dari sesi aktif di browser.",
+        "responses": {
+          "200": {
+            "description": "Sesi berakhir.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "pesan"
+                  ],
+                  "properties": {
+                    "pesan": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          }
+        }
+      }
+    },
+    "/ruangan": {
+      "get": {
+        "operationId": "daftarRuangan",
+        "tags": [
+          "Data Master"
+        ],
+        "summary": "Lihat daftar ruangan",
+        "description": "Mahasiswa, Dosen, atau Admin Sarpras. Hasil diurutkan menurut gedung dan kode.",
+        "responses": {
+          "200": {
+            "description": "Daftar ruangan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Ruangan"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          }
+        }
+      }
+    },
+    "/ruangan/{ruangan}/fasilitas": {
+      "get": {
+        "operationId": "daftarFasilitas",
+        "tags": [
+          "Data Master"
+        ],
+        "summary": "Lihat fasilitas di ruangan",
+        "description": "Mahasiswa, Dosen, atau Admin Sarpras. Gunakan ID dari daftar ruangan.",
+        "parameters": [
+          {
+            "name": "ruangan",
+            "in": "path",
+            "description": "ID numerik ruangan.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar fasilitas di ruangan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Fasilitas"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          }
+        }
+      }
+    },
+    "/suku-cadang": {
+      "get": {
+        "operationId": "daftarSukuCadang",
+        "tags": [
+          "Data Master"
+        ],
+        "summary": "Lihat stok suku cadang",
+        "description": "Admin Sarpras. Hasil memuat stok yang tersedia dan satuannya.",
+        "responses": {
+          "200": {
+            "description": "Daftar suku cadang.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SukuCadang"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          }
+        }
+      }
+    },
+    "/tiket": {
+      "get": {
+        "operationId": "daftarTiket",
+        "tags": [
+          "Tiket"
+        ],
+        "summary": "Lihat daftar tiket",
+        "description": "Admin Sarpras melihat semua tiket. Mahasiswa dan Dosen melihat tiketnya sendiri. Gunakan id sebagai parameter URL.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Nomor halaman.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginasi 20 tiket per halaman.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "current_page",
+                    "last_page",
+                    "per_page",
+                    "total"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Tiket"
+                      }
+                    },
+                    "current_page": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "last_page": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "per_page": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          }
+        }
+      },
+      "post": {
+        "operationId": "buatTiket",
+        "tags": [
+          "Tiket"
+        ],
+        "summary": "Kirim laporan kerusakan",
+        "description": "Mahasiswa atau Dosen. Gunakan id_fasilitas atau isi nama_fasilitas, gedung, dan ruangan sekaligus. Untuk foto, pilih multipart/form-data. Di Vercel total foto maksimal 4.000.000 byte.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IsiLaporan"
+              },
+              "example": {
+                "id_fasilitas": 1,
+                "kategori": "Elektrikal",
+                "deskripsi": "Proyektor tidak menyala."
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/IsiLaporan"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "foto[]": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "binary"
+                        },
+                        "maxItems": 5,
+                        "description": "Maksimal lima gambar JPEG, PNG, atau WebP, masing-masing hingga 4096 KiB."
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Laporan dibuat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tiket"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}": {
+      "get": {
+        "operationId": "detailTiket",
+        "tags": [
+          "Tiket"
+        ],
+        "summary": "Lihat detail tiket",
+        "description": "Pemilik tiket atau Admin Sarpras. Detail menyertakan riwayat, permintaan kelengkapan, pemakaian, dan foto.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detail tiket.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tiket",
+                    "riwayat",
+                    "kelengkapan",
+                    "pemakaian",
+                    "foto"
+                  ],
+                  "properties": {
+                    "tiket": {
+                      "$ref": "#/components/schemas/Tiket"
+                    },
+                    "riwayat": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "kelengkapan": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "pemakaian": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "foto": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Foto"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/foto/{foto}": {
+      "get": {
+        "operationId": "lihatFoto",
+        "tags": [
+          "Tiket"
+        ],
+        "summary": "Unduh foto tiket",
+        "description": "Pemilik tiket atau Admin Sarpras. Gunakan ID foto dari detail tiket.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "foto",
+            "in": "path",
+            "description": "ID numerik foto.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Berkas gambar dengan MIME sesuai foto.",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/kelengkapan/{permintaan}": {
+      "patch": {
+        "operationId": "jawabKelengkapan",
+        "tags": [
+          "Tiket"
+        ],
+        "summary": "Jawab permintaan kelengkapan",
+        "description": "Mahasiswa atau Dosen. Hanya pemilik tiket yang dapat menjawab permintaan yang masih terbuka.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "permintaan",
+            "in": "path",
+            "description": "ID numerik permintaan kelengkapan.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "jawaban"
+                ],
+                "properties": {
+                  "jawaban": {
+                    "type": "string",
+                    "maxLength": 5000
+                  }
+                }
+              },
+              "example": {
+                "jawaban": "Kerusakan muncul saat perangkat dinyalakan."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Jawaban tersimpan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "pesan"
+                  ],
+                  "properties": {
+                    "pesan": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/kelengkapan": {
+      "post": {
+        "operationId": "mintaKelengkapan",
+        "tags": [
+          "Tindakan Admin Sarpras"
+        ],
+        "summary": "Minta kelengkapan laporan",
+        "description": "Admin Sarpras. Gunakan ketika laporan belum diverifikasi dan belum ada permintaan terbuka.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "pesan"
+                ],
+                "properties": {
+                  "pesan": {
+                    "type": "string",
+                    "maxLength": 5000
+                  }
+                }
+              },
+              "example": {
+                "pesan": "Mohon tambahkan kapan kerusakan mulai terjadi."
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "ID permintaan kelengkapan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/verifikasi": {
+      "post": {
+        "operationId": "verifikasiTiket",
+        "tags": [
+          "Tindakan Admin Sarpras"
+        ],
+        "summary": "Verifikasi laporan",
+        "description": "Admin Sarpras. Laporan harus masih dilaporkan dan semua permintaan kelengkapan sudah dijawab.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tiket setelah perubahan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tiket"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/kondisi-suku-cadang": {
+      "patch": {
+        "operationId": "ubahKondisiSukuCadang",
+        "tags": [
+          "Tindakan Admin Sarpras"
+        ],
+        "summary": "Tentukan ketersediaan suku cadang",
+        "description": "Admin Sarpras. Tiket harus sudah diverifikasi dan belum dikerjakan.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kondisi_suku_cadang"
+                ],
+                "properties": {
+                  "kondisi_suku_cadang": {
+                    "type": "string",
+                    "enum": [
+                      "belum_tersedia",
+                      "tersedia",
+                      "tidak_diperlukan"
+                    ]
+                  }
+                }
+              },
+              "example": {
+                "kondisi_suku_cadang": "tersedia"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tiket setelah perubahan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tiket"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/progres": {
+      "patch": {
+        "operationId": "ubahProgres",
+        "tags": [
+          "Tindakan Admin Sarpras"
+        ],
+        "summary": "Ubah progres perbaikan",
+        "description": "Admin Sarpras. Tiket harus sedang dikerjakan. Penyelesaian menggunakan endpoint selesai.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "progres"
+                ],
+                "properties": {
+                  "progres": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99
+                  }
+                }
+              },
+              "example": {
+                "progres": 60
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tiket setelah perubahan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tiket"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/tolak": {
+      "post": {
+        "operationId": "tolakTiket",
+        "tags": [
+          "Tindakan Admin Sarpras"
+        ],
+        "summary": "Tolak laporan",
+        "description": "Admin Sarpras. Laporan harus masih dilaporkan dan belum diverifikasi.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "alasan_penolakan"
+                ],
+                "properties": {
+                  "alasan_penolakan": {
+                    "type": "string",
+                    "maxLength": 5000
+                  }
+                }
+              },
+              "example": {
+                "alasan_penolakan": "Laporan duplikat."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tiket setelah perubahan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tiket"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/mulai": {
+      "post": {
+        "operationId": "mulaiPerbaikan",
+        "tags": [
+          "Tindakan Admin Sarpras"
+        ],
+        "summary": "Mulai perbaikan",
+        "description": "Admin Sarpras. Tiket harus sudah diverifikasi dengan kondisi suku cadang tersedia atau tidak diperlukan.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tiket setelah perubahan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tiket"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/menunggu-stok": {
+      "post": {
+        "operationId": "tundaMenungguStok",
+        "tags": [
+          "Tindakan Admin Sarpras"
+        ],
+        "summary": "Tunda perbaikan karena stok",
+        "description": "Admin Sarpras. Tiket harus sedang dikerjakan. Jika komponen dipilih, stoknya harus kurang dari jumlah dibutuhkan.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id_suku_cadang": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "nullable": true
+                  },
+                  "jumlah_dibutuhkan": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647,
+                    "nullable": true
+                  },
+                  "catatan": {
+                    "type": "string",
+                    "maxLength": 5000,
+                    "nullable": true
+                  }
+                }
+              },
+              "example": {
+                "id_suku_cadang": 1,
+                "jumlah_dibutuhkan": 2,
+                "catatan": "Menunggu kedatangan stok."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tiket setelah perubahan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tiket"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/lanjutkan": {
+      "post": {
+        "operationId": "lanjutkanPerbaikan",
+        "tags": [
+          "Tindakan Admin Sarpras"
+        ],
+        "summary": "Lanjutkan perbaikan",
+        "description": "Admin Sarpras. Tiket harus menunggu stok. Jika komponen dicatat saat penundaan, stok harus mencukupi.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tiket setelah perubahan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tiket"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/pemakaian": {
+      "post": {
+        "operationId": "catatPemakaian",
+        "tags": [
+          "Tindakan Admin Sarpras"
+        ],
+        "summary": "Catat pemakaian suku cadang",
+        "description": "Admin Sarpras. Tiket harus sedang dikerjakan. Stok berkurang dalam transaksi yang sama.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "items"
+                ],
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ItemPemakaian"
+                    },
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "description": "Gunakan satu baris untuk setiap ID suku cadang."
+                  }
+                }
+              },
+              "example": {
+                "items": [
+                  {
+                    "id_suku_cadang": 1,
+                    "jumlah": 2
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Pemakaian tercatat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "pemakaian"
+                  ],
+                  "properties": {
+                    "pemakaian": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HasilPemakaian"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    },
+    "/tiket/{tiket}/selesai": {
+      "post": {
+        "operationId": "selesaikanPerbaikan",
+        "tags": [
+          "Tindakan Admin Sarpras"
+        ],
+        "summary": "Selesaikan perbaikan",
+        "description": "Admin Sarpras. Tiket harus sedang dikerjakan. Isi items hanya untuk pemakaian yang belum dicatat. Progres menjadi 100.",
+        "parameters": [
+          {
+            "name": "tiket",
+            "in": "path",
+            "description": "ID numerik tiket.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "catatan_penyelesaian": {
+                    "type": "string",
+                    "maxLength": 5000,
+                    "nullable": true
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ItemPemakaian"
+                    },
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "description": "Gunakan satu baris untuk setiap ID suku cadang."
+                  }
+                }
+              },
+              "example": {
+                "catatan_penyelesaian": "Perangkat sudah berfungsi kembali."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tiket setelah perubahan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tiket"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "419": {
+            "$ref": "#/components/responses/Http419"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    },
+    "/rekap": {
+      "get": {
+        "operationId": "rekapBulanan",
+        "tags": [
+          "Rekap"
+        ],
+        "summary": "Lihat rekap bulanan",
+        "description": "Kepala Bagian Umum. Bulan dipakai untuk mengelompokkan laporan masuk, penyelesaian, dan pemakaian.",
+        "parameters": [
+          {
+            "name": "bulan",
+            "in": "query",
+            "description": "Bulan dalam format YYYY-MM.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+              "example": "2026-12"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rekap laporan pada bulan yang dipilih.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "bulan": {
+                      "type": "string",
+                      "example": "2026-12"
+                    },
+                    "laporan_masuk": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "perbaikan_selesai": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "laporan_ditolak": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "status_laporan_masuk": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": {
+                            "oneOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9]+$"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9]+$"
+                              }
+                            ]
+                          },
+                          "maxItems": 0
+                        }
+                      ]
+                    },
+                    "fasilitas": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id_fasilitas": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "kode": {
+                            "type": "string"
+                          },
+                          "nama": {
+                            "type": "string"
+                          },
+                          "gedung": {
+                            "type": "string"
+                          },
+                          "kode_ruangan": {
+                            "type": "string"
+                          },
+                          "jumlah": {
+                            "oneOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9]+$"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "kategori": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kategori": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "jumlah": {
+                            "oneOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9]+$"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "pemakaian_suku_cadang": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "kode": {
+                            "type": "string"
+                          },
+                          "nama": {
+                            "type": "string"
+                          },
+                          "satuan": {
+                            "type": "string"
+                          },
+                          "jumlah": {
+                            "oneOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9]+$"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Kesalahan": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Profil": {
+        "type": "object",
+        "required": [
+          "id",
+          "nama",
+          "surel",
+          "peran",
+          "csrf_token"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "nama": {
+            "type": "string"
+          },
+          "surel": {
+            "type": "string",
+            "maxLength": 191,
+            "format": "email"
+          },
+          "peran": {
+            "type": "string",
+            "enum": [
+              "mahasiswa",
+              "dosen",
+              "admin_sarpras",
+              "kepala_bagian_umum"
+            ]
+          },
+          "csrf_token": {
+            "type": "string"
+          }
+        }
+      },
+      "Ruangan": {
+        "type": "object",
+        "required": [
+          "id",
+          "gedung",
+          "kode",
+          "nama"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "gedung": {
+            "type": "string"
+          },
+          "kode": {
+            "type": "string"
+          },
+          "nama": {
+            "type": "string"
+          }
+        }
+      },
+      "Fasilitas": {
+        "type": "object",
+        "required": [
+          "id",
+          "id_ruangan",
+          "kode",
+          "nama"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id_ruangan": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kode": {
+            "type": "string"
+          },
+          "nama": {
+            "type": "string"
+          }
+        }
+      },
+      "SukuCadang": {
+        "type": "object",
+        "required": [
+          "id",
+          "kode",
+          "nama",
+          "satuan",
+          "stok"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kode": {
+            "type": "string"
+          },
+          "nama": {
+            "type": "string"
+          },
+          "satuan": {
+            "type": "string"
+          },
+          "stok": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Tiket": {
+        "type": "object",
+        "required": [
+          "id",
+          "nomor_tiket",
+          "status",
+          "deskripsi"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "nomor_tiket": {
+            "type": "string"
+          },
+          "id_pelapor": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id_fasilitas": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "deskripsi": {
+            "type": "string"
+          },
+          "kategori": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "dilaporkan",
+              "dikerjakan",
+              "menunggu_stok_suku_cadang",
+              "selesai"
+            ]
+          },
+          "kondisi_suku_cadang": {
+            "type": "string",
+            "enum": [
+              "belum_dicek",
+              "belum_tersedia",
+              "tersedia",
+              "tidak_diperlukan"
+            ]
+          },
+          "progres": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "nama_fasilitas": {
+            "type": "string"
+          },
+          "id_ruangan": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "gedung": {
+            "type": "string"
+          },
+          "kode_ruangan": {
+            "type": "string"
+          },
+          "nama_ruangan": {
+            "type": "string"
+          },
+          "nama_pelapor": {
+            "type": "string"
+          },
+          "surel_pelapor": {
+            "type": "string"
+          },
+          "peran_pelapor": {
+            "type": "string"
+          },
+          "menunggu_kelengkapan": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "diverifikasi_oleh": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true
+          },
+          "waktu_verifikasi": {
+            "type": "string",
+            "example": "2026-12-13 10:30:00",
+            "nullable": true
+          },
+          "waktu_penolakan": {
+            "type": "string",
+            "example": "2026-12-13 10:30:00",
+            "nullable": true
+          },
+          "alasan_penolakan": {
+            "type": "string",
+            "nullable": true
+          },
+          "catatan_penyelesaian": {
+            "type": "string",
+            "nullable": true
+          },
+          "waktu_selesai": {
+            "type": "string",
+            "example": "2026-12-13 10:30:00",
+            "nullable": true
+          },
+          "waktu_dibuat": {
+            "type": "string",
+            "example": "2026-12-13 10:30:00"
+          },
+          "waktu_diperbarui": {
+            "type": "string",
+            "example": "2026-12-13 10:30:00"
+          },
+          "id_suku_cadang_tunggu": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true
+          },
+          "jumlah_suku_cadang_tunggu": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true
+          },
+          "catatan_tunggu_stok": {
+            "type": "string",
+            "nullable": true
+          },
+          "nama_suku_cadang_tunggu": {
+            "type": "string",
+            "nullable": true
+          },
+          "satuan_suku_cadang_tunggu": {
+            "type": "string",
+            "nullable": true
+          },
+          "stok_suku_cadang_tunggu": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true
+          }
+        }
+      },
+      "Foto": {
+        "type": "object",
+        "required": [
+          "id",
+          "nama",
+          "mime",
+          "ukuran",
+          "url"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "nama": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ]
+          },
+          "ukuran": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "url": {
+            "type": "string",
+            "example": "/api/tiket/1/foto/1"
+          }
+        }
+      },
+      "ItemPemakaian": {
+        "type": "object",
+        "required": [
+          "id_suku_cadang",
+          "jumlah"
+        ],
+        "properties": {
+          "id_suku_cadang": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "jumlah": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "keterangan": {
+            "type": "string",
+            "maxLength": 5000,
+            "nullable": true
+          }
+        }
+      },
+      "HasilPemakaian": {
+        "type": "object",
+        "required": [
+          "id",
+          "id_suku_cadang",
+          "jumlah"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id_suku_cadang": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "jumlah": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "IsiLaporan": {
+        "type": "object",
+        "required": [
+          "deskripsi"
+        ],
+        "properties": {
+          "id_fasilitas": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true
+          },
+          "nama_fasilitas": {
+            "type": "string",
+            "maxLength": 120,
+            "nullable": true
+          },
+          "gedung": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true
+          },
+          "ruangan": {
+            "type": "string",
+            "maxLength": 30,
+            "nullable": true
+          },
+          "kategori": {
+            "type": "string",
+            "enum": [
+              "Elektrikal",
+              "Bangunan",
+              "Furniture",
+              "Internet",
+              "Kebersihan",
+              null
+            ],
+            "nullable": true
+          },
+          "deskripsi": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "id_fasilitas"
+            ],
+            "properties": {
+              "id_fasilitas": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          {
+            "required": [
+              "nama_fasilitas",
+              "gedung",
+              "ruangan"
+            ],
+            "properties": {
+              "nama_fasilitas": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "gedung": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "ruangan": {
+                "type": "string",
+                "maxLength": 30
+              }
+            }
+          }
+        ]
+      }
+    },
+    "securitySchemes": {
+      "LaravelSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "laravel_session",
+        "description": "Cookie sesi dikirim otomatis oleh browser setelah Masuk ke akun. Di luar Swagger UI, simpan cookie dari GET /auth/csrf dan POST /auth/login. Untuk POST dan PATCH, kirim juga X-CSRF-TOKEN dari sesi aktif."
+      }
+    },
+    "responses": {
+      "Http401": {
+        "description": "Sesi login diperlukan.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Kesalahan"
+            }
+          }
+        }
+      },
+      "Http403": {
+        "description": "Akun tidak punya akses untuk tindakan ini.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Kesalahan"
+            }
+          }
+        }
+      },
+      "Http404": {
+        "description": "Data tidak ditemukan.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Kesalahan"
+            }
+          }
+        }
+      },
+      "Http409": {
+        "description": "Status tiket atau stok tidak memenuhi syarat.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Kesalahan"
+            }
+          }
+        }
+      },
+      "Http413": {
+        "description": "Ukuran request melampaui batas platform."
+      },
+      "Http419": {
+        "description": "Token CSRF kedaluwarsa atau tidak cocok dengan sesi.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Kesalahan"
+            }
+          }
+        }
+      },
+      "Http422": {
+        "description": "Input atau kredensial tidak valid.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Kesalahan"
+            }
+          }
+        }
+      },
+      "Http429": {
+        "description": "Terlalu banyak percobaan.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Kesalahan"
+            }
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    { "LaravelSession": [] }
+  ]
+}
