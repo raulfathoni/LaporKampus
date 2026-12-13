@@ -1,7 +1,7 @@
 # Dependencies
 node_modules/
 **/node_modules/
-/vendor
+/backend/vendor
 
 # Environment variables
 .env
@@ -11,17 +11,17 @@ node_modules/
 .env.production
 
 # Laravel
-/.phpunit.cache
-/public/build
-/public/hot
-/public/storage
-/storage/*.key
-/storage/pail
+/backend/.phpunit.cache
+/backend/public/build
+/backend/public/hot
+/backend/public/storage
+/backend/storage/*.key
+/backend/storage/pail
 .phpactor.json
 .phpunit.result.cache
 Homestead.json
 Homestead.yaml
-/auth.json
+/backend/auth.json
 
 # Build files
 dist/
