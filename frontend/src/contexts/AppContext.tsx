@@ -96,13 +96,18 @@ function mapTiketToReport(t: ApiTiket): Report {
   const completionDate = t.waktu_selesai ? t.waktu_selesai.slice(0, 10) : undefined
 
   const timeline: TimelineItem[] = (t.riwayat && t.riwayat.length > 0)
-    ? t.riwayat.map((item) => {
+    ? t.riwayat.map((item, idx) => {
         const mappedStatus = mapRiwayatStatus(item.status_baru || item.status)
         const fallback = defaultRiwayatText(mappedStatus)
+        const computedTitle = item.judul || item.title || (
+          idx > 0 && (item.status_baru || item.status) === 'dilaporkan' && item.catatan
+            ? (item.catatan.includes('diverifikasi') ? 'Laporan diverifikasi' : 'Informasi dilengkapi')
+            : fallback.title
+        )
         return {
           id: item.id,
           status: mappedStatus,
-          title: item.judul || item.title || fallback.title,
+          title: computedTitle,
           description: item.deskripsi || item.description || item.keterangan || item.catatan || fallback.description,
           date: item.waktu_dibuat || item.created_at || item.waktu || '-',
           note: item.catatan ?? null,
@@ -147,6 +152,7 @@ function mapTiketToReport(t: ApiTiket): Report {
       url: f.url,
     })),
     date,
+    createdAt: t.created_at || date,
     status,
     rawStatus: t.status,
     kondisiSukuCadang: t.kondisi_suku_cadang,

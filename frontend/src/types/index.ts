@@ -55,6 +55,7 @@ export type Report = {
   photos?: ReportPhoto[]
   apiPhotos?: ApiFoto[]
   date: string
+  createdAt?: string
   status: ReportStatus
   rawStatus?: 'dilaporkan' | 'dikerjakan' | 'menunggu_stok_suku_cadang' | 'selesai'
   kondisiSukuCadang?: 'belum_dicek' | 'belum_tersedia' | 'tersedia' | 'tidak_diperlukan'

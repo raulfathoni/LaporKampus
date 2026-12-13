@@ -113,13 +113,21 @@ function ReportTable({ reports, detailBase, showReporter = false }: { reports: R
   )
 }
 
+function getGreeting(): string {
+  const hour = new Date().getHours()
+  if (hour < 11) return 'Selamat pagi'
+  if (hour < 15) return 'Selamat siang'
+  if (hour < 18) return 'Selamat sore'
+  return 'Selamat malam'
+}
+
 function PelaporDashboard() {
   const { user, reports } = useApp()
   const navigate = useNavigate()
   const mine = reports.filter((r) => !r.reporterId || r.reporterId === user?.id)
   const counts = (status: ReportStatus) => mine.filter((r) => r.status === status).length
   return <>
-    <PageHeader title={`Selamat pagi, ${user?.name?.split(' ')[0]}!`} subtitle="Ringkasan laporan kerusakan fasilitas Anda." action={<button className="button primary" onClick={() => navigate('/pelapor/create')}>+ Buat Laporan</button>} />
+    <PageHeader title={`${getGreeting()}, ${user?.name?.split(' ')[0]}!`} subtitle="Ringkasan laporan kerusakan fasilitas Anda." action={<button className="button primary" onClick={() => navigate('/pelapor/create')}>+ Buat Laporan</button>} />
     <StatsGrid items={[{ label: 'Total Laporan', value: mine.length }, { label: 'Dalam Proses', value: mine.filter((r) => r.status !== 'Selesai' && r.status !== 'Ditolak').length }, { label: 'Ditunda', value: counts('Ditunda / Menunggu Suku Cadang'), status: 'Ditunda / Menunggu Suku Cadang' }, { label: 'Selesai', value: counts('Selesai'), status: 'Selesai' }]} />
     <PageHeader title="Laporan Terbaru" />
     <ReportTable reports={mine} detailBase="/pelapor/detail" />
@@ -198,18 +206,24 @@ function CreateReport() {
 
   const addPhotos = (files: FileList | null) => {
     if (!files) return
+    const errors: string[] = []
     const validFiles = Array.from(files).filter((file) => {
       const validType = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
       const validSize = file.size <= 4 * 1024 * 1024
-      if (!validType) setError(`${file.name} harus berupa JPG, JPEG, PNG, atau WebP.`)
-      else if (!validSize) setError(`${file.name} melebihi batas ukuran 4 MB.`)
+      if (!validType) errors.push(`${file.name} harus berupa JPG, JPEG, PNG, atau WebP.`)
+      else if (!validSize) errors.push(`${file.name} melebihi batas ukuran 4 MB.`)
       return validType && validSize
     })
-    if (!validFiles.length) return
-    setError('')
-    const previews = validFiles.map((file) => ({ name: file.name, url: URL.createObjectURL(file) }))
-    setPhotoFiles((current) => [...current, ...validFiles].slice(0, 5))
-    setPhotoPreviews((current) => [...current, ...previews].slice(0, 5))
+    const remainingSlots = Math.max(0, 5 - photoFiles.length)
+    const acceptedFiles = validFiles.slice(0, remainingSlots)
+    if (validFiles.length > remainingSlots) {
+      errors.push('Maksimal 5 foto bukti kerusakan yang dapat diunggah.')
+    }
+    setError(errors[0] || '')
+    if (!acceptedFiles.length) return
+    const previews = acceptedFiles.map((file) => ({ name: file.name, url: URL.createObjectURL(file) }))
+    setPhotoFiles((current) => [...current, ...acceptedFiles])
+    setPhotoPreviews((current) => [...current, ...previews])
   }
 
   const removePhoto = (index: number) => {
@@ -248,10 +262,8 @@ function CreateReport() {
               onChange={(e) => {
                 const nextId = e.target.value
                 setSelectedRuanganId(nextId)
-                if (!nextId) {
-                  setFasilitasList([])
-                  setSelectedFasilitasId('')
-                }
+                setSelectedFasilitasId('')
+                setFasilitasList([])
               }}
             >
               <option value="">Pilih ruangan</option>
@@ -347,7 +359,6 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
   const [rejectReason, setRejectReason] = useState('')
   const [completionDescription, setCompletionDescription] = useState('')
   const [completionNote, setCompletionNote] = useState('')
-  const [progress, setProgress] = useState(50)
   const [sukuCadangList, setSukuCadangList] = useState<ApiSukuCadang[]>([])
   const [selectedPartId, setSelectedPartId] = useState('')
   const [sparePartQuantity, setSparePartQuantity] = useState('1')
@@ -360,8 +371,7 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
     if (!id) return
     setLoadingDetail(true)
     try {
-      const detailed = await fetchReportDetail(id)
-      if (detailed.workProgress !== undefined) setProgress(detailed.workProgress)
+      await fetchReportDetail(id)
     } catch (err) {
       handleApiError(err, 'Gagal memuat detail laporan.')
     } finally {
@@ -383,11 +393,6 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
     if (!id) return
     let cancelled = false
     fetchReportDetail(id)
-      .then((detailed) => {
-        if (!cancelled && detailed.workProgress !== undefined) {
-          setProgress(detailed.workProgress)
-        }
-      })
       .catch((err) => {
         if (!cancelled) handleApiError(err, 'Gagal memuat detail laporan.')
       })
@@ -502,15 +507,6 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
     const updated = await apiRequest<ApiTiket>(`/tiket/${report.id}/mulai`, 'POST')
     upsertReportFromApi(updated)
     showToast('Status diubah menjadi Dikerjakan')
-  })
-
-  const saveProgress = () => runAction(async () => {
-    const clamped = Math.max(0, Math.min(99, progress))
-    const updated = await apiRequest<ApiTiket>(`/tiket/${report.id}/progres`, 'PATCH', {
-      progres: clamped,
-    })
-    upsertReportFromApi(updated)
-    showToast('Progres pekerjaan berhasil diperbarui')
   })
 
   const recordSparePartUsage = () => runAction(async () => {
@@ -664,6 +660,9 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
             {report.isVerified && report.rawStatus === 'dilaporkan' && !report.menungguKelengkapan && (
               <div>
                 <h3>Pemeriksaan Ketersediaan Suku Cadang</h3>
+                {report.kondisiSukuCadang === 'belum_dicek' && (
+                  <p className="help-text">Laporan telah terverifikasi. Silakan pilih kondisi ketersediaan suku cadang untuk memulai perbaikan.</p>
+                )}
                 <div className="action-stack" style={{ marginBottom: 12 }}>
                   <div className="input-inline">
                     <button
@@ -704,12 +703,7 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
             {report.status === 'Dikerjakan' && (
               <div>
                 <h3>Pengelolaan Perbaikan</h3>
-                <label>Progres pekerjaan ({progress}%)
-                  <input type="range" min="0" max="99" value={progress} onChange={(e) => setProgress(Number(e.target.value))} />
-                </label>
-                <button type="button" className="button secondary" disabled={actionBusy} onClick={saveProgress}>Simpan Progres</button>
-
-                <div className="form-grid" style={{ marginTop: 16 }}>
+                <div className="form-grid">
                   <label>Suku Cadang
                     <select value={selectedPartId} onChange={(e) => setSelectedPartId(e.target.value)}>
                       <option value="">Pilih suku cadang (opsional)</option>
@@ -831,7 +825,6 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
                     {latestWaitStockHistory?.date && (
                       <span>Waktu perubahan: <strong>{formatDateTime(latestWaitStockHistory.date)}</strong></span>
                     )}
-                    <span>Progres terakhir: <strong>{report.workProgress ?? 0}%</strong></span>
                   </div>
                 </div>
 
@@ -1029,7 +1022,13 @@ function AdminDashboard() {
       <section className="card work-card"><h2>Pekerjaan Perbaikan</h2>{reports.filter((r) => r.status === 'Dikerjakan' || r.status === 'Menunggu Stok Suku Cadang').map((r) => <div className="work-item" key={r.id}><div><strong>{r.facilityName}</strong><span>{r.location}</span></div><StatusBadge status={r.status} /></div>)}{!reports.some((r) => r.status === 'Dikerjakan' || r.status === 'Menunggu Stok Suku Cadang') && <div className="empty-cell">Tidak ada pekerjaan aktif.</div>}</section>
     </div>
     <PageHeader title="Laporan Terbaru" />
-    <ReportTable reports={[...reports].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5)} detailBase="/admin/detail" showReporter />
+    <ReportTable
+      reports={[...reports]
+        .sort((a, b) => (b.createdAt || b.date).localeCompare(a.createdAt || a.date) || Number(b.id) - Number(a.id))
+        .slice(0, 5)}
+      detailBase="/admin/detail"
+      showReporter
+    />
   </>
 }
 
@@ -1071,12 +1070,14 @@ function KabagDashboard() {
   const statusMap = rekap?.status_laporan_masuk || {}
   const dilaporkan = statusMap.dilaporkan || 0
   const dikerjakan = statusMap.dikerjakan || 0
+  const menungguStok = statusMap.menunggu_stok_suku_cadang || 0
   const selesai = statusMap.selesai || 0
   const ditolak = rekap?.laporan_ditolak || 0
 
   const pieData = [
     { name: 'Dilaporkan', value: dilaporkan, fill: statusConfig['Menunggu Verifikasi'].chartColor },
     { name: 'Dikerjakan', value: dikerjakan, fill: statusConfig['Dikerjakan'].chartColor },
+    { name: 'Menunggu Stok', value: menungguStok, fill: statusConfig['Menunggu Stok Suku Cadang'].chartColor },
     { name: 'Selesai', value: selesai, fill: statusConfig['Selesai'].chartColor },
     { name: 'Ditolak', value: ditolak, fill: statusConfig['Ditolak'].chartColor },
   ]
@@ -1091,6 +1092,7 @@ function KabagDashboard() {
       { label: 'Laporan Masuk', value: rekap?.laporan_masuk || 0 },
       { label: 'Dilaporkan', value: dilaporkan, status: 'Menunggu Verifikasi' },
       { label: 'Dikerjakan', value: dikerjakan, status: 'Dikerjakan' },
+      { label: 'Menunggu Stok', value: menungguStok, status: 'Menunggu Stok Suku Cadang' },
       { label: 'Perbaikan Selesai', value: rekap?.perbaikan_selesai || 0, status: 'Selesai' },
       { label: 'Ditolak', value: ditolak, status: 'Ditolak' },
     ]} />
@@ -1168,6 +1170,7 @@ function RecapRepair() {
   const data = [
     { name: 'Dilaporkan', value: statusMap.dilaporkan || 0 },
     { name: 'Dikerjakan', value: statusMap.dikerjakan || 0 },
+    { name: 'Menunggu Stok', value: statusMap.menunggu_stok_suku_cadang || 0 },
     { name: 'Selesai', value: statusMap.selesai || 0 },
   ]
   const pemakaian = rekap?.pemakaian_suku_cadang || []
@@ -1182,6 +1185,7 @@ function RecapRepair() {
       { label: 'Total Laporan', value: total },
       { label: 'Perbaikan Selesai', value: completed, status: 'Selesai' },
       { label: 'Dikerjakan', value: statusMap.dikerjakan || 0, status: 'Dikerjakan' },
+      { label: 'Menunggu Stok', value: statusMap.menunggu_stok_suku_cadang || 0, status: 'Menunggu Stok Suku Cadang' },
       { label: 'Dilaporkan', value: statusMap.dilaporkan || 0, status: 'Menunggu Verifikasi' },
     ]} />
     <div className="dashboard-grid">
@@ -1195,8 +1199,8 @@ function RecapRepair() {
           <thead><tr><th>Suku Cadang</th><th>Total Dipakai</th></tr></thead>
           <tbody>
             {pemakaian.map((item, idx) => (
-              <tr key={item.id_suku_cadang ?? idx}>
-                <td>{item.nama || `Suku Cadang #${item.id_suku_cadang}`}</td>
+              <tr key={item.id ?? item.id_suku_cadang ?? idx}>
+                <td>{item.nama || `Suku Cadang #${item.id ?? item.id_suku_cadang ?? '-'}`}</td>
                 <td><strong>{item.total_jumlah ?? item.jumlah ?? 0} {item.satuan || ''}</strong></td>
               </tr>
             ))}

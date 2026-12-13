@@ -25,7 +25,11 @@ class SesiController extends Controller
             'password' => 'required|string|max:255',
         ]);
 
-        abort_unless(Auth::attempt($data), 422, 'Surel atau kata sandi salah.');
+        if (!Auth::attempt($data)) {
+            throw ValidationException::withMessages([
+                'surel' => 'Surel atau kata sandi salah.',
+            ]);
+        }
         $request->session()->regenerate();
 
         return $this->profil($request);

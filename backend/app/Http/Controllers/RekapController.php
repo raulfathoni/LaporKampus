@@ -51,7 +51,7 @@ class RekapController extends Controller
         return response()->json([
             'bulan' => $data['bulan'],
             'laporan_masuk' => $tiket->count(),
-            'status_laporan_masuk' => (clone $tiket)->select('status')->selectRaw('COUNT(*) AS jumlah')->groupBy('status')->pluck('jumlah', 'status'),
+            'status_laporan_masuk' => (clone $tiket)->whereNull('waktu_penolakan')->select('status')->selectRaw('COUNT(*) AS jumlah')->groupBy('status')->pluck('jumlah', 'status'),
             'perbaikan_selesai' => DB::table('tiket')->where('waktu_selesai', '>=', $awal)->where('waktu_selesai', '<', $akhir)->count(),
             'fasilitas' => $fasilitas,
             'kategori' => $kategori,

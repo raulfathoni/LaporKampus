@@ -47,6 +47,9 @@ class MenungguStokSukuCadangTest extends TestCase
         $migration4 = require database_path('migrations/2026_12_13_000002_tambah_detail_riwayat_status_tiket.php');
         $migration4->up();
 
+        $migration5 = require database_path('migrations/2026_12_13_000003_perluas_status_riwayat_tiket.php');
+        $migration5->up();
+
         $pelaporId = DB::table('pengguna')->insertGetId([
             'nama' => 'Mahasiswa Uji',
             'surel' => 'mahasiswa@laporkampus.ac.id',
@@ -309,5 +312,30 @@ class MenungguStokSukuCadangTest extends TestCase
         $this->assertSame('Butuh 2 unit tambahan', $detailAkhir->json('riwayat.0.catatan'));
         $this->assertSame(2, $detailAkhir->json('riwayat.0.stok_saat_penundaan'));
         $this->assertSame('Admin Sarpras Uji', $detailAkhir->json('riwayat.0.nama_admin'));
+    }
+
+    public function test_menunggu_stok_ditolak_jika_stok_cukup_dan_mendukung_tanpa_item(): void
+    {
+        // Stok partTerbatasId = 2, kebutuhan = 1 -> masih mencukupi -> 409
+        $this->actingAs($this->admin)
+            ->postJson("/api/tiket/{$this->tiketId}/menunggu-stok", [
+                'id_suku_cadang' => $this->partTerbatasId,
+                'jumlah_dibutuhkan' => 1,
+            ])
+            ->assertStatus(409);
+
+        // Tanpa id_suku_cadang (hanya catatan) -> berhasil menunggu stok lalu lanjutkan
+        $this->actingAs($this->admin)
+            ->postJson("/api/tiket/{$this->tiketId}/menunggu-stok", [
+                'catatan' => 'Menunggu suku cadang eksternal',
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'menunggu_stok_suku_cadang')
+            ->assertJsonPath('id_suku_cadang_tunggu', null);
+
+        $this->actingAs($this->admin)
+            ->postJson("/api/tiket/{$this->tiketId}/lanjutkan")
+            ->assertOk()
+            ->assertJsonPath('status', 'dikerjakan');
     }
 }

@@ -168,10 +168,15 @@ class TiketController extends Controller
             abort_unless($row->waktu_penolakan === null && $row->status === 'dilaporkan' && $row->waktu_verifikasi === null, 409, 'Tiket sudah diverifikasi atau dikerjakan.');
             abort_if($this->adaPermintaanTerbuka($tiket), 409, 'Masih ada permintaan yang belum dijawab.');
 
-            return DB::table('permintaan_kelengkapan_tiket')->insertGetId($data + [
+            $id = DB::table('permintaan_kelengkapan_tiket')->insertGetId($data + [
                 'id_tiket' => $tiket,
                 'diminta_oleh' => $request->user()->id,
             ]);
+            $this->riwayat($tiket, $request->user()->id, $row->status, 'menunggu_kelengkapan', [
+                'catatan' => $data['pesan'],
+            ]);
+
+            return $id;
         });
         return response()->json(['id' => $id], 201);
     }
@@ -187,6 +192,9 @@ class TiketController extends Controller
             abort_unless($query->exists(), 404);
             abort_unless($row->waktu_penolakan === null && $row->status === 'dilaporkan' && $row->waktu_verifikasi === null, 409);
             abort_unless($query->whereNull('waktu_dijawab')->update($data + ['waktu_dijawab' => now()]), 409, 'Permintaan sudah dijawab.');
+            $this->riwayat($tiket, $request->user()->id, 'menunggu_kelengkapan', 'dilaporkan', [
+                'catatan' => $data['jawaban'],
+            ]);
         });
         return response()->json(['pesan' => 'Kelengkapan tersimpan.']);
     }
@@ -197,6 +205,9 @@ class TiketController extends Controller
         return $this->ubah($tiket, function ($row) use ($request, $tiket) {
             abort_unless($row->waktu_penolakan === null && $row->status === 'dilaporkan' && $row->waktu_verifikasi === null, 409, 'Tiket sudah diverifikasi atau dikerjakan.');
             abort_if($this->adaPermintaanTerbuka($tiket), 409, 'Kelengkapan masih menunggu jawaban.');
+            $this->riwayat($tiket, $request->user()->id, $row->status, 'dilaporkan', [
+                'catatan' => 'Laporan telah diverifikasi oleh Admin Sarpras.',
+            ]);
 
             return ['diverifikasi_oleh' => $request->user()->id, 'waktu_verifikasi' => now()];
         });
@@ -209,8 +220,20 @@ class TiketController extends Controller
             'kondisi_suku_cadang' => 'required|in:belum_tersedia,tersedia,tidak_diperlukan',
         ]);
 
-        return $this->ubah($tiket, function ($row) use ($data) {
+        return $this->ubah($tiket, function ($row) use ($request, $tiket, $data) {
             $this->siapDiperiksa($row);
+            $statusBaru = $data['kondisi_suku_cadang'] === 'belum_tersedia'
+                ? 'menunggu_suku_cadang'
+                : 'dilaporkan';
+            $catatan = match ($data['kondisi_suku_cadang']) {
+                'belum_tersedia' => 'Suku cadang belum tersedia sebelum perbaikan dimulai.',
+                'tersedia' => 'Kondisi suku cadang: Tersedia.',
+                default => 'Kondisi suku cadang: Tidak Diperlukan.',
+            };
+            $this->riwayat($tiket, $request->user()->id, $row->status, $statusBaru, [
+                'catatan' => $catatan,
+            ]);
+
             return $data;
         });
     }
@@ -334,9 +357,12 @@ class TiketController extends Controller
         $this->admin($request);
         $data = $request->validate(['alasan_penolakan' => 'required|string|max:5000']);
 
-        return $this->ubah($tiket, function ($row) use ($request, $data) {
+        return $this->ubah($tiket, function ($row) use ($request, $tiket, $data) {
             abort_unless($row->waktu_penolakan === null && $row->status === 'dilaporkan'
                 && $row->waktu_verifikasi === null, 409, 'Hanya tiket yang belum diverifikasi dapat ditolak.');
+            $this->riwayat($tiket, $request->user()->id, $row->status, 'ditolak', [
+                'catatan' => $data['alasan_penolakan'],
+            ]);
 
             return $data + ['ditolak_oleh' => $request->user()->id, 'waktu_penolakan' => now()];
         });

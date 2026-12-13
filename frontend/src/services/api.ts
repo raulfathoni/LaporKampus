@@ -143,7 +143,9 @@ export type ApiRekap = {
     jumlah: number
   }>
   pemakaian_suku_cadang: Array<{
+    id?: number
     id_suku_cadang?: number
+    kode?: string
     nama?: string
     satuan?: string
     total_jumlah?: number
