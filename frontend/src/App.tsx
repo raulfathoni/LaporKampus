@@ -363,6 +363,9 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
   const [requestedInfo, setRequestedInfo] = useState('')
   const [rejectReason, setRejectReason] = useState('')
   const [completionDescription, setCompletionDescription] = useState('')
+  const [completionPhotoFiles, setCompletionPhotoFiles] = useState<File[]>([])
+  const [completionPhotoPreviews, setCompletionPhotoPreviews] = useState<{ name: string; url: string }[]>([])
+  const [completionPhotoError, setCompletionPhotoError] = useState('')
   const [completionNote, setCompletionNote] = useState('')
   const [sukuCadangList, setSukuCadangList] = useState<ApiSukuCadang[]>([])
   const [selectedPartId, setSelectedPartId] = useState('')
@@ -489,14 +492,69 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
     showToast('Permintaan pelengkapan informasi telah dikirim')
   })
 
-  const answerKelengkapan = () => runAction(async () => {
-    if (!completionDescription.trim() || !latestPendingKelengkapan) return
-    await apiRequest(`/tiket/${report.id}/kelengkapan/${latestPendingKelengkapan.id}`, 'PATCH', {
-      jawaban: completionDescription.trim(),
+  const addCompletionPhotos = (files: FileList | null) => {
+    if (!files) return
+
+    const errors: string[] = []
+    const validFiles = Array.from(files).filter((file) => {
+      const validType = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+      const validSize = file.size <= 4 * 1024 * 1024
+
+      if (!validType) errors.push(`${file.name} harus berupa JPG, JPEG, PNG, atau WebP.`)
+      else if (!validSize) errors.push(`${file.name} melebihi batas ukuran 4 MB.`)
+
+      return validType && validSize
     })
+
+    const existingCount = report.photos?.length ?? 0
+    const remainingSlots = Math.max(0, 5 - existingCount - completionPhotoFiles.length)
+    const acceptedFiles = validFiles.slice(0, remainingSlots)
+
+    if (validFiles.length > remainingSlots) {
+      errors.push(`Maksimal 5 foto untuk satu laporan. Foto yang sudah ada: ${existingCount}.`)
+    }
+
+    setCompletionPhotoError(errors[0] || '')
+    if (!acceptedFiles.length) return
+
+    const previews = acceptedFiles.map((file) => ({
+      name: file.name,
+      url: URL.createObjectURL(file),
+    }))
+    setCompletionPhotoFiles((current) => [...current, ...acceptedFiles])
+    setCompletionPhotoPreviews((current) => [...current, ...previews])
+  }
+
+  const removeCompletionPhoto = (index: number) => {
+    const preview = completionPhotoPreviews[index]
+    if (preview) URL.revokeObjectURL(preview.url)
+
+    setCompletionPhotoFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))
+    setCompletionPhotoPreviews((current) => current.filter((_, itemIndex) => itemIndex !== index))
+  }
+
+  const answerKelengkapan = () => runAction(async () => {
+    if (!latestPendingKelengkapan) return
+    if (!completionDescription.trim() && completionPhotoFiles.length === 0) {
+      setCompletionPhotoError('Isi informasi tambahan atau unggah minimal satu foto.')
+      return
+    }
+
+    const formData = new FormData()
+    if (completionDescription.trim()) formData.append('jawaban', completionDescription.trim())
+    completionPhotoFiles.forEach((file) => formData.append('foto[]', file))
+    // Gunakan POST + method spoofing agar PHP/Laravel membaca multipart file dengan benar.
+    formData.append('_method', 'PATCH')
+
+    await apiRequest(`/tiket/${report.id}/kelengkapan/${latestPendingKelengkapan.id}`, 'POST', formData)
+
+    completionPhotoPreviews.forEach((photo) => URL.revokeObjectURL(photo.url))
     setCompletionDescription('')
+    setCompletionPhotoFiles([])
+    setCompletionPhotoPreviews([])
+    setCompletionPhotoError('')
     await reloadDetail()
-    showToast('Informasi laporan berhasil dilengkapi')
+    showToast('Informasi dan foto kelengkapan laporan berhasil dikirim')
   })
 
   const setKondisiSukuCadang = (kondisi: 'belum_tersedia' | 'tersedia' | 'tidak_diperlukan') => runAction(async () => {
@@ -634,7 +692,44 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
             <label className="full-label">Tambahan informasi
               <textarea value={completionDescription} onChange={(e) => setCompletionDescription(e.target.value)} rows={4} placeholder="Tuliskan informasi yang diminta admin..." />
             </label>
-            <button className="button primary" disabled={actionBusy} onClick={answerKelengkapan}>Kirim Kelengkapan</button>
+            <div className="form-section">
+              <h3>Foto Bukti Tambahan</h3>
+              <label className="upload-box">
+                <Upload size={26} />
+                <strong>Unggah atau pilih foto</strong>
+                <span>
+                  {Math.max(0, 5 - (report.photos?.length ?? 0) - completionPhotoFiles.length)} slot tersisa.
+                  Format JPG, JPEG, PNG, atau WebP, maksimal 4 MB per foto.
+                </span>
+                <input
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                  multiple
+                  disabled={(report.photos?.length ?? 0) + completionPhotoFiles.length >= 5}
+                  onChange={(event) => {
+                    addCompletionPhotos(event.target.files)
+                    event.currentTarget.value = ''
+                  }}
+                />
+              </label>
+              {completionPhotoError && <div className="form-error"><AlertCircle size={16} />{completionPhotoError}</div>}
+              {completionPhotoPreviews.length > 0 && (
+                <div className="photo-preview-grid">
+                  {completionPhotoPreviews.map((photo, index) => (
+                    <div className="photo-preview" key={`${photo.name}-${index}`}>
+                      <img src={photo.url} alt={`Preview ${photo.name}`} />
+                      <div>
+                        <span>{photo.name}</span>
+                        <button type="button" onClick={() => removeCompletionPhoto(index)}>Hapus</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button className="button primary" disabled={actionBusy} onClick={answerKelengkapan}>
+              {actionBusy ? 'Mengirim...' : 'Kirim Kelengkapan'}
+            </button>
           </section>
         )}
 
@@ -726,13 +821,12 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
 
                 {selectedPart && (
                   <div
-                    className={`stock-indicator ${
-                      isOutOfStock || (isValidQty && isInsufficientStock)
-                        ? 'danger'
-                        : !isValidQty
-                          ? 'warning'
-                          : 'ok'
-                    }`}
+                    className={`stock-indicator ${isOutOfStock || (isValidQty && isInsufficientStock)
+                      ? 'danger'
+                      : !isValidQty
+                        ? 'warning'
+                        : 'ok'
+                      }`}
                     role="status"
                   >
                     {isOutOfStock ? (
@@ -1018,12 +1112,33 @@ function ReportDetail({ canAdmin = false }: { canAdmin?: boolean }) {
 
 function AdminDashboard() {
   const { reports } = useApp()
-  const chartData = Object.entries(statusConfig).map(([status, config]) => ({ name: status, value: reports.filter((r) => r.status === status).length, fill: config.chartColor }))
+  const dilaporkan = reports.filter((r) => r.status === 'Menunggu Verifikasi').length
+  const dikerjakan = reports.filter((r) => r.status === 'Dikerjakan').length
+  const menungguStok = reports.filter((r) => r.status === 'Menunggu Stok Suku Cadang').length
+  const selesai = reports.filter((r) => r.status === 'Selesai').length
+  const ditolak = reports.filter((r) => r.status === 'Ditolak').length
+
+  const chartData = [
+    { name: 'Dilaporkan', value: dilaporkan, fill: statusConfig['Menunggu Verifikasi'].chartColor },
+    { name: 'Dikerjakan', value: dikerjakan, fill: statusConfig['Dikerjakan'].chartColor },
+    { name: 'Menunggu Stok', value: menungguStok, fill: statusConfig['Menunggu Stok Suku Cadang'].chartColor },
+    { name: 'Selesai', value: selesai, fill: statusConfig['Selesai'].chartColor },
+    { name: 'Ditolak', value: ditolak, fill: statusConfig['Ditolak'].chartColor },
+  ]
+
   return <>
     <PageHeader title="Dashboard Admin Sarpras" subtitle="Ringkasan laporan dan pekerjaan perbaikan." />
-    <StatsGrid items={[{ label: 'Total Laporan', value: reports.length }, { label: 'Menunggu Verifikasi', value: reports.filter((r) => r.status === 'Menunggu Verifikasi').length, status: 'Menunggu Verifikasi' }, { label: 'Ditunda', value: reports.filter((r) => r.status === 'Ditunda / Menunggu Suku Cadang').length, status: 'Ditunda / Menunggu Suku Cadang' }, { label: 'Menunggu Stok', value: reports.filter((r) => r.status === 'Menunggu Stok Suku Cadang').length, status: 'Menunggu Stok Suku Cadang' }, { label: 'Dikerjakan', value: reports.filter((r) => r.status === 'Dikerjakan').length, status: 'Dikerjakan' }, { label: 'Selesai', value: reports.filter((r) => r.status === 'Selesai').length, status: 'Selesai' }]} />
+
+    <StatsGrid items={[
+      { label: 'Laporan Masuk', value: reports.length },
+      { label: 'Dilaporkan', value: dilaporkan, status: 'Menunggu Verifikasi' },
+      { label: 'Dikerjakan', value: dikerjakan, status: 'Dikerjakan' },
+      { label: 'Menunggu Stok', value: menungguStok, status: 'Menunggu Stok Suku Cadang' },
+      { label: 'Perbaikan Selesai', value: selesai, status: 'Selesai' },
+      { label: 'Ditolak', value: ditolak, status: 'Ditolak' },
+    ]} />
     <div className="dashboard-grid">
-      <section className="card chart-card"><h2>Statistik Status Laporan</h2><div className="chart-box"><ResponsiveContainer width="100%" height={240}><BarChart data={chartData} margin={{ left: -20 }}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="name" tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" radius={[6, 6, 0, 0]}>{chartData.map((entry) => <Cell key={entry.name} fill={entry.fill} />)}</Bar></BarChart></ResponsiveContainer></div></section>
+      <section className="card chart-card"><h2>Jumlah Laporan per Status</h2><div className="chart-box"><ResponsiveContainer width="100%" height={240}><BarChart data={chartData} margin={{ left: -20 }}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="name" tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" radius={[6, 6, 0, 0]}>{chartData.map((entry) => <Cell key={entry.name} fill={entry.fill} />)}</Bar></BarChart></ResponsiveContainer></div></section>
       <section className="card work-card"><h2>Pekerjaan Perbaikan</h2>{reports.filter((r) => r.status === 'Dikerjakan' || r.status === 'Menunggu Stok Suku Cadang').map((r) => <div className="work-item" key={r.id}><div><strong>{r.facilityName}</strong><span>{r.location}</span></div><StatusBadge status={r.status} /></div>)}{!reports.some((r) => r.status === 'Dikerjakan' || r.status === 'Menunggu Stok Suku Cadang') && <div className="empty-cell">Tidak ada pekerjaan aktif.</div>}</section>
     </div>
     <PageHeader title="Laporan Terbaru" />

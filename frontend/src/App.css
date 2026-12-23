@@ -467,6 +467,33 @@
   margin-bottom: 22px;
 }
 
+.stats-grid.stats-seven,
+.stats-grid:has(> .stat-card:nth-child(7)) {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.stats-grid.stats-seven .stat-card,
+.stats-grid:has(> .stat-card:nth-child(7)) .stat-card {
+  min-width: 0;
+  padding: 12px 8px;
+}
+
+.stats-grid.stats-seven .stat-card span,
+.stats-grid:has(> .stat-card:nth-child(7)) .stat-card span {
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.stats-grid.stats-seven .stat-card {
+  padding: 12px 8px;
+}
+
+.stats-grid.stats-seven .stat-card span {
+  font-size: 11px;
+}
+
 .stats-grid.stats-five {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
@@ -1687,5 +1714,187 @@ td small {
   .photo-preview-grid,
   .photo-gallery {
     grid-template-columns: 1fr;
+  }
+}
+
+
+
+/* =========================================================
+   RESPONSIVE LOGIN REFINEMENT
+   Menjaga layout desktop dan merapikan susunan pada mobile.
+   ========================================================= */
+.login-page,
+.login-page * {
+  box-sizing: border-box;
+}
+
+@media (max-width: 760px) {
+  .login-page {
+    min-height: 100vh;
+    min-height: 100svh;
+    height: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(420px, 1fr);
+    overflow: hidden;
+    background-position: center;
+    background-size: cover;
+  }
+
+  .login-brand-panel {
+    min-width: 0;
+    min-height: 0;
+    padding: 30px 22px 24px;
+    background: rgba(238, 248, 255, .78);
+  }
+
+  .login-brand-content {
+    width: 100%;
+    max-width: 380px;
+    margin: 0 auto;
+  }
+
+  .login-logo {
+    display: block;
+    width: clamp(150px, 42vw, 190px);
+    max-width: 80%;
+    height: auto;
+    object-fit: contain;
+  }
+
+  .login-brand-title {
+    margin: 14px 0 7px;
+    font-size: clamp(17px, 4.5vw, 19px);
+    line-height: 1.35;
+  }
+
+  .login-brand-desc {
+    max-width: 340px;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  .login-form-panel {
+    min-width: 0;
+    min-height: 420px;
+    width: 100%;
+    padding: 34px 22px 86px;
+    place-items: start center;
+    background: rgba(255, 255, 255, .94);
+  }
+
+  .login-card {
+    width: 100%;
+    max-width: 390px;
+    gap: 14px;
+    margin: 0 auto;
+  }
+
+  .login-card h1 {
+    font-size: clamp(22px, 5.5vw, 26px);
+    line-height: 1.3;
+  }
+
+  .login-subtitle {
+    max-width: 340px;
+    margin: 0 auto 8px;
+    line-height: 1.5;
+  }
+
+  .login-card label,
+  .password-field {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .login-card input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .login-button {
+    min-height: 44px;
+  }
+
+  .login-wave {
+    width: min(100%, 560px);
+    max-width: none;
+    right: -8%;
+    bottom: -2px;
+    opacity: .85;
+  }
+}
+
+@media (max-width: 440px) {
+  .login-page {
+    grid-template-rows: auto minmax(400px, 1fr);
+  }
+
+  .login-brand-panel {
+    padding: 24px 18px 20px;
+  }
+
+  .login-logo {
+    width: clamp(138px, 40vw, 168px);
+  }
+
+  .login-brand-title {
+    margin-top: 12px;
+    font-size: 17px;
+  }
+
+  .login-brand-desc {
+    max-width: 310px;
+    font-size: 11px;
+  }
+
+  .login-form-panel {
+    min-height: 400px;
+    padding: 28px 20px 78px;
+  }
+
+  .login-card {
+    max-width: 360px;
+    gap: 13px;
+  }
+
+  .login-card h1 {
+    font-size: 22px;
+  }
+
+  .login-card label {
+    font-size: 13px;
+  }
+
+  .login-card input {
+    height: 44px;
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .login-wave {
+    width: 115%;
+    right: -12%;
+  }
+}
+
+@media (max-width: 360px) {
+  .login-brand-panel {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .login-form-panel {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .login-card h1 {
+    font-size: 20px;
+  }
+
+  .login-subtitle {
+    font-size: 12px;
   }
 }

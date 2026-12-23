@@ -204,23 +204,121 @@ class TiketController extends Controller
         return response()->json(['id' => $id], 201);
     }
 
-    public function jawab(Request $request, int $tiket, int $permintaan): JsonResponse
-    {
-        $this->pelapor($request);
-        $data = $request->validate(['jawaban' => 'required|string|max:5000']);
-        DB::transaction(function () use ($request, $tiket, $permintaan, $data) {
+
+public function jawab(Request $request, int $tiket, int $permintaan): JsonResponse
+{
+    $this->pelapor($request);
+
+    $data = $request->validate([
+        'jawaban' => 'nullable|string|max:5000',
+        'foto' => 'sometimes|array|max:5',
+        'foto.*' => 'required|image|mimes:jpeg,png,webp|max:4096',
+    ]);
+
+    $foto = [];
+
+    try {
+        DB::transaction(function () use ($request, $tiket, $permintaan, $data, &$foto) {
             $row = $this->tiket($tiket, true);
-            abort_unless((int) $row->id_pelapor === (int) $request->user()->id, 403);
-            $query = DB::table('permintaan_kelengkapan_tiket')->where('id_tiket', $tiket)->where('id', $permintaan);
+
+            abort_unless(
+                (int) $row->id_pelapor === (int) $request->user()->id,
+                403
+            );
+
+            $query = DB::table('permintaan_kelengkapan_tiket')
+                ->where('id_tiket', $tiket)
+                ->where('id', $permintaan);
+
             abort_unless($query->exists(), 404);
-            abort_unless($row->waktu_penolakan === null && $row->status === 'dilaporkan' && $row->waktu_verifikasi === null, 409);
-            abort_unless($query->whereNull('waktu_dijawab')->update($data + ['waktu_dijawab' => now()]), 409, 'Permintaan sudah dijawab.');
-            $this->riwayat($tiket, $request->user()->id, 'menunggu_kelengkapan', 'dilaporkan', [
-                'catatan' => $data['jawaban'],
-            ]);
+
+            abort_unless(
+                $row->waktu_penolakan === null &&
+                $row->status === 'dilaporkan' &&
+                $row->waktu_verifikasi === null,
+                409
+            );
+
+            $jawaban = trim((string) ($data['jawaban'] ?? ''));
+            $files = $request->file('foto', []);
+
+            abort_if(
+                $jawaban === '' && count($files) === 0,
+                422,
+                'Isi informasi tambahan atau unggah minimal satu foto.'
+            );
+
+            $jumlahFotoSaatIni = DB::table('foto_tiket')
+                ->where('id_tiket', $tiket)
+                ->count();
+
+            abort_if(
+                $jumlahFotoSaatIni + count($files) > 5,
+                422,
+                'Maksimal 5 foto bukti untuk satu laporan.'
+            );
+
+            foreach ($files as $file) {
+                $nama = mb_substr(
+                    basename(str_replace(chr(92), '/', $file->getClientOriginalName())),
+                    0,
+                    255
+                );
+
+                $mime = $file->getMimeType();
+                $ukuran = $file->getSize();
+                $path = $file->store('foto-tiket', 'local');
+
+                abort_unless($path, 500, 'Foto gagal disimpan.');
+
+                $foto[] = compact('path', 'nama', 'mime', 'ukuran');
+            }
+
+            $jawabanData = [
+                'jawaban' => $jawaban !== ''
+                    ? $jawaban
+                    : 'Foto bukti tambahan telah dilampirkan.',
+                'waktu_dijawab' => now(),
+            ];
+
+            abort_unless(
+                $query->whereNull('waktu_dijawab')->update($jawabanData),
+                409,
+                'Permintaan sudah dijawab.'
+            );
+
+            foreach ($foto as $item) {
+                DB::table('foto_tiket')->insert(
+                    $item + ['id_tiket' => $tiket]
+                );
+            }
+
+            $catatanRiwayat = $jawaban !== ''
+                ? $jawaban
+                : 'Foto bukti tambahan telah dilampirkan.';
+
+            if (count($foto) > 0) {
+                $catatanRiwayat .= ' (' . count($foto) . ' foto tambahan)';
+            }
+
+            $this->riwayat(
+                $tiket,
+                $request->user()->id,
+                'menunggu_kelengkapan',
+                'dilaporkan',
+                ['catatan' => $catatanRiwayat]
+            );
         });
-        return response()->json(['pesan' => 'Kelengkapan tersimpan.']);
+    } catch (Throwable $exception) {
+        Storage::disk('local')->delete(array_column($foto, 'path'));
+        throw $exception;
     }
+
+    return response()->json([
+        'pesan' => 'Kelengkapan tersimpan.',
+        'jumlah_foto' => count($foto),
+    ]);
+}
 
     public function verifikasi(Request $request, int $tiket): JsonResponse
     {
@@ -375,21 +473,42 @@ class TiketController extends Controller
         return response()->json(['pemakaian' => $hasil], 201);
     }
 
-    public function tolak(Request $request, int $tiket): JsonResponse
-    {
-        $this->admin($request);
-        $data = $request->validate(['alasan_penolakan' => 'required|string|max:5000']);
+ 
+public function tolak(Request $request, int $tiket): JsonResponse
+{
+    $this->admin($request);
 
-        return $this->ubah($tiket, function ($row) use ($request, $tiket, $data) {
-            abort_unless($row->waktu_penolakan === null && $row->status === 'dilaporkan'
-                && $row->waktu_verifikasi === null, 409, 'Hanya tiket yang belum diverifikasi dapat ditolak.');
-            $this->riwayat($tiket, $request->user()->id, $row->status, 'ditolak', [
+    $data = $request->validate([
+        'alasan_penolakan' => 'required|string|max:5000'
+    ]);
+
+    return $this->ubah($tiket, function ($row) use ($request, $tiket, $data) {
+        abort_unless(
+            $row->waktu_penolakan === null
+            && $row->status === 'dilaporkan'
+            && $row->waktu_verifikasi === null,
+            409,
+            'Hanya tiket yang belum diverifikasi dapat ditolak.'
+        );
+
+        $this->riwayat(
+            $tiket,
+            $request->user()->id,
+            $row->status,
+            'ditolak',
+            [
                 'catatan' => $data['alasan_penolakan'],
-            ]);
+            ]
+        );
 
-            return $data + ['ditolak_oleh' => $request->user()->id, 'waktu_penolakan' => now()];
-        });
-    }
+        return $data + [
+            'status' => 'ditolak',
+            'ditolak_oleh' => $request->user()->id,
+            'waktu_penolakan' => now()
+        ];
+    });
+}
+
 
     public function progres(Request $request, int $tiket): JsonResponse
     {
